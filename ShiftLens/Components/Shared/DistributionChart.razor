@@ -1,0 +1,160 @@
+@using System.Globalization
+
+@if (ColumnDrift is null)
+{
+    <div class="sl-chart-empty">Select a column to inspect its distribution comparison.</div>
+}
+else if (ColumnDrift.HistogramBins.Count > 0)
+{
+    var bins = ColumnDrift.HistogramBins;
+    double maxPct = Math.Max(1.0, bins.Max(b => Math.Max(b.BaselinePercentage, b.IncomingPercentage)));
+    double yMax = Math.Ceiling(maxPct / 10.0) * 10.0;
+    if (yMax < 10) yMax = Math.Max(5.0, Math.Ceiling(maxPct));
+
+    const double width = 760;
+    const double height = 310;
+    const double leftPad = 52;
+    const double rightPad = 20;
+    const double topPad = 24;
+    const double bottomPad = 68;
+    double plotW = width - leftPad - rightPad;
+    double plotH = height - topPad - bottomPad;
+    double groupW = plotW / bins.Count;
+    double barW = Math.Max(4.0, Math.Min(22.0, groupW * 0.34));
+
+    <div class="sl-chart-wrap">
+        <div class="sl-chart-legend">
+            <span class="sl-legend-item"><span class="sl-legend-swatch swatch-baseline"></span>Baseline (%)</span>
+            <span class="sl-legend-item"><span class="sl-legend-swatch swatch-incoming"></span>Incoming (%)</span>
+            <span class="sl-legend-meta">Hover bars for exact bin counts &amp; PSI contribution</span>
+        </div>
+
+        <svg class="sl-svg-chart" viewBox="0 0 @Fmt(width) @Fmt(height)" role="img" aria-label="Numerical distribution comparison for @ColumnDrift.ColumnName">
+            @for (int tick = 0; tick <= 4; tick++)
+            {
+                double pctVal = yMax * tick / 4.0;
+                double yPos = topPad + plotH - (pctVal / yMax * plotH);
+                <line x1="@Fmt(leftPad)" y1="@Fmt(yPos)" x2="@Fmt(width - rightPad)" y2="@Fmt(yPos)" class="svg-gridline" />
+                <SvgText X="@Fmt(leftPad - 8)" Y="@Fmt(yPos + 4)" TextAnchor="end" Class="svg-axis-label">@($"{pctVal:0.#}%")</SvgText>
+            }
+
+            <line x1="@Fmt(leftPad)" y1="@Fmt(topPad + plotH)" x2="@Fmt(width - rightPad)" y2="@Fmt(topPad + plotH)" class="svg-axis-line" />
+
+            @for (int i = 0; i < bins.Count; i++)
+            {
+                var bin = bins[i];
+                double groupCenter = leftPad + i * groupW + groupW / 2.0;
+                double baseH = (bin.BaselinePercentage / yMax) * plotH;
+                double incH = (bin.IncomingPercentage / yMax) * plotH;
+                double baseX = groupCenter - barW - 1.5;
+                double incX = groupCenter + 1.5;
+                double baseY = topPad + plotH - baseH;
+                double incY = topPad + plotH - incH;
+
+                <g class="svg-bar-group">
+                    <rect x="@Fmt(baseX)" y="@Fmt(baseY)" width="@Fmt(barW)" height="@Fmt(Math.Max(baseH, 0.5))" rx="2" class="svg-bar-baseline">
+                        <title>@($"Bin [{bin.Label}]\nBaseline: {bin.BaselineCount:N0} rows ({bin.BaselinePercentage:F2}%)\nPSI contribution: {bin.PsiContribution:F4}")</title>
+                    </rect>
+                    <rect x="@Fmt(incX)" y="@Fmt(incY)" width="@Fmt(barW)" height="@Fmt(Math.Max(incH, 0.5))" rx="2" class="svg-bar-incoming">
+                        <title>@($"Bin [{bin.Label}]\nIncoming: {bin.IncomingCount:N0} rows ({bin.IncomingPercentage:F2}%)\nPSI contribution: {bin.PsiContribution:F4}")</title>
+                    </rect>
+                </g>
+
+                @if (bins.Count <= 12 || i % 2 == 0)
+                {
+                    <SvgText X="@Fmt(groupCenter)"
+                             Y="@Fmt(topPad + plotH + 16)"
+                             TextAnchor="middle"
+                             Transform="@($"rotate(-22 {Fmt(groupCenter)} {Fmt(topPad + plotH + 16)})")"
+                             Class="svg-x-label">@Truncate(bin.Label, 14)</SvgText>
+                }
+            }
+        </svg>
+    </div>
+}
+else if (ColumnDrift.CategoryComparisons.Count > 0)
+{
+    var visibleCats = ColumnDrift.CategoryComparisons.Take(Math.Max(3, MaxCategories)).ToList();
+    double maxCatPct = Math.Max(5.0, visibleCats.Max(c => Math.Max(c.BaselinePercentage, c.IncomingPercentage)));
+    double xMax = Math.Ceiling(maxCatPct / 10.0) * 10.0;
+
+    const double width = 760;
+    const double leftPad = 160;
+    const double rightPad = 76;
+    const double topPad = 20;
+    const double bottomPad = 28;
+    const double rowHeight = 36;
+    double plotW = width - leftPad - rightPad;
+    double height = topPad + bottomPad + visibleCats.Count * rowHeight;
+
+    <div class="sl-chart-wrap">
+        <div class="sl-chart-legend">
+            <span class="sl-legend-item"><span class="sl-legend-swatch swatch-baseline"></span>Baseline Share (%)</span>
+            <span class="sl-legend-item"><span class="sl-legend-swatch swatch-incoming"></span>Incoming Share (%)</span>
+            @if (ColumnDrift.CategoryComparisons.Count > visibleCats.Count)
+            {
+                <span class="sl-legend-meta">Showing top @visibleCats.Count of @ColumnDrift.CategoryComparisons.Count categories</span>
+            }
+        </div>
+
+        <svg class="sl-svg-chart" viewBox="0 0 @Fmt(width) @Fmt(height)" role="img" aria-label="Categorical frequency comparison for @ColumnDrift.ColumnName">
+            @for (int tick = 0; tick <= 4; tick++)
+            {
+                double pct = xMax * tick / 4.0;
+                double xPos = leftPad + (pct / xMax) * plotW;
+                <line x1="@Fmt(xPos)" y1="@Fmt(topPad)" x2="@Fmt(xPos)" y2="@Fmt(height - bottomPad)" class="svg-gridline" />
+                <SvgText X="@Fmt(xPos)" Y="@Fmt(height - 8)" TextAnchor="middle" Class="svg-axis-label">@($"{pct:0.#}%")</SvgText>
+            }
+
+            @for (int i = 0; i < visibleCats.Count; i++)
+            {
+                var cat = visibleCats[i];
+                double yTop = topPad + i * rowHeight + 4;
+                double baseW = (cat.BaselinePercentage / xMax) * plotW;
+                double incW = (cat.IncomingPercentage / xMax) * plotW;
+
+                string tag = cat.IsNew ? " [NEW]" : cat.IsDisappeared ? " [GONE]" : "";
+
+                <SvgText X="@Fmt(leftPad - 10)" Y="@Fmt(yTop + 15)" TextAnchor="end" Class="svg-cat-label">
+                    @Truncate(cat.Category + tag, 22)
+                </SvgText>
+
+                <g>
+                    <rect x="@Fmt(leftPad)" y="@Fmt(yTop)" width="@Fmt(Math.Max(baseW, 1.0))" height="10" rx="2" class="svg-bar-baseline">
+                        <title>@($"{cat.Category}\nBaseline: {cat.BaselineCount:N0} ({cat.BaselinePercentage:F2}%)\nDelta: {cat.PercentagePointDelta:+0.0;-0.0;0.0} pp")</title>
+                    </rect>
+                    <rect x="@Fmt(leftPad)" y="@Fmt(yTop + 12)" width="@Fmt(Math.Max(incW, 1.0))" height="10" rx="2" class="svg-bar-incoming">
+                        <title>@($"{cat.Category}\nIncoming: {cat.IncomingCount:N0} ({cat.IncomingPercentage:F2}%)\nDelta: {cat.PercentagePointDelta:+0.0;-0.0;0.0} pp\nPSI contribution: {cat.PsiContribution:F4}")</title>
+                    </rect>
+                </g>
+
+                <SvgText X="@Fmt(leftPad + Math.Max(baseW, incW) + 8)" Y="@Fmt(yTop + 15)" Class="svg-value-label">
+                    @($"{cat.BaselinePercentage:F1}% -> {cat.IncomingPercentage:F1}%")
+                </SvgText>
+            }
+        </svg>
+    </div>
+}
+else
+{
+    <div class="sl-chart-empty">
+        Distribution chart is not applicable for <strong>@ColumnDrift.ColumnName</strong>
+        (@ColumnDrift.DriftMetricDisplay).
+    </div>
+}
+
+@code {
+    [Parameter]
+    public ColumnDriftResult? ColumnDrift { get; set; }
+
+    [Parameter]
+    public int MaxCategories { get; set; } = 10;
+
+    private static string Fmt(double value) => value.ToString("F1", CultureInfo.InvariantCulture);
+
+    private static string Truncate(string input, int maxLen)
+    {
+        if (string.IsNullOrEmpty(input) || input.Length <= maxLen) return input;
+        return input[..(maxLen - 1)] + "…";
+    }
+}

@@ -1,0 +1,267 @@
+@page "/history"
+@inject IAnalysisService AnalysisService
+@inject IReportExportService ReportExportService
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+<PageTitle>Analysis History — ShiftLens</PageTitle>
+
+<div class="sl-page-header">
+    <div>
+        <h1>Session Analysis History</h1>
+        <p class="sl-page-subtitle">
+            Reopen, inspect, or export comparisons generated during the current application session.
+        </p>
+    </div>
+    <div class="sl-header-actions">
+        <button type="button"
+                class="btn btn-secondary"
+                disabled="@_isRunningDemo"
+                @onclick="RunDemoAsync">
+            @if (_isRunningDemo)
+            {
+                <span class="sl-spinner"></span>
+                <span>Running Demo...</span>
+            }
+            else
+            {
+                <span>Run Demo Dataset</span>
+            }
+        </button>
+        <a href="/new-analysis" class="btn btn-primary">New Analysis</a>
+    </div>
+</div>
+
+<div class="sl-disclaimer-banner" role="note">
+    <strong>In-Memory MVP Storage:</strong> Session analyses are stored in server memory for the active application process only and will be cleared when the application restarts.
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+    <div class="sl-alert @(_isError ? "alert-danger" : "alert-success")" role="status">
+        @_statusMessage
+    </div>
+}
+
+@if (_history.Count == 0)
+{
+    <section class="empty-state">
+        <div class="empty-state-icon">0</div>
+        <h2>No Session History Yet</h2>
+        <p>
+            You have not executed any dataset comparisons in this session. Upload two CSV files or load the synthetic transaction demo to populate history.
+        </p>
+        <div class="empty-state-actions">
+            <a href="/new-analysis" class="btn btn-primary">Upload CSV Datasets</a>
+            <button type="button" class="btn btn-secondary" disabled="@_isRunningDemo" @onclick="RunDemoAsync">
+                Load Demo Dataset
+            </button>
+        </div>
+    </section>
+}
+else
+{
+    <section class="sl-card">
+        <div class="sl-table-controls">
+            <div class="sl-filter-group">
+                <input type="text"
+                       class="sl-input sl-search-input"
+                       placeholder="Search analysis or filename..."
+                       @bind="_searchTerm"
+                       @bind:event="oninput"
+                       aria-label="Search history" />
+
+                <select class="sl-input" @bind="_sourceFilter" aria-label="Filter by source">
+                    <option value="">All Sources</option>
+                    <option value="@AnalysisSourceType.UserUpload">User CSV Uploads</option>
+                    <option value="@AnalysisSourceType.DemoDataset">Demo Datasets</option>
+                </select>
+
+                <select class="sl-input" @bind="_severityFilter" aria-label="Filter by finding severity">
+                    <option value="">All Outcomes</option>
+                    <option value="high">Contains High Findings</option>
+                    <option value="moderate">Contains Moderate+ Findings</option>
+                    <option value="clean">Low / Stable Only</option>
+                </select>
+            </div>
+
+            <div class="sl-filter-summary">
+                Showing <strong>@FilteredHistory.Count()</strong> of <strong>@_history.Count</strong> session analyses
+            </div>
+        </div>
+
+        @if (!FilteredHistory.Any())
+        {
+            <div class="sl-inline-empty">
+                <p>No analyses match your current filters.</p>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="ClearFilters">Clear Filters</button>
+            </div>
+        }
+        else
+        {
+            <div class="sl-history-list">
+                @foreach (var item in FilteredHistory)
+                {
+                    var overallStatus = ResolveSessionSeverity(item);
+                    <article class="sl-history-card">
+                        <div class="sl-history-top">
+                            <div>
+                                <div class="sl-title-with-tag">
+                                    <h3>@item.AnalysisName</h3>
+                                    @if (item.IsDemo)
+                                    {
+                                        <span class="sl-source-tag tag-demo">Demo Data</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="sl-source-tag tag-upload">CSV Upload</span>
+                                    }
+                                    <SeverityBadge Severity="@overallStatus" />
+                                </div>
+                                <div class="sl-history-meta">
+                                    <span>@item.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss") UTC</span>
+                                    <span>•</span>
+                                    <span class="sl-cell-mono">@item.BaselineProfile.DatasetName (@item.BaselineProfile.TotalRows.ToString("N0") rows)</span>
+                                    <span>vs</span>
+                                    <span class="sl-cell-mono">@item.IncomingProfile.DatasetName (@item.IncomingProfile.TotalRows.ToString("N0") rows)</span>
+                                </div>
+                            </div>
+
+                            <div class="sl-history-actions">
+                                <button type="button" class="btn btn-ghost btn-sm" @onclick="() => ExportJsonAsync(item)">JSON</button>
+                                <button type="button" class="btn btn-ghost btn-sm" @onclick="() => ExportCsvAsync(item)">CSV</button>
+                                <a class="btn btn-primary btn-sm" href="/analysis/@item.Id">Open Report</a>
+                            </div>
+                        </div>
+
+                        <div class="sl-history-stats">
+                            <span><strong>@item.ChangedColumnsCount / @item.ComparedColumnsCount</strong> columns changed</span>
+                            <span>•</span>
+                            <span><strong class="@(item.HighSeverityCount > 0 ? "text-high" : "")">@item.HighSeverityCount</strong> high findings</span>
+                            <span>•</span>
+                            <span><strong class="@(item.ModerateSeverityCount > 0 ? "text-moderate" : "")">@item.ModerateSeverityCount</strong> moderate findings</span>
+                        </div>
+
+                        <p class="sl-history-assessment">@item.OverallAssessment</p>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private IReadOnlyList<AnalysisSessionResult> _history = Array.Empty<AnalysisSessionResult>();
+    private string _searchTerm = string.Empty;
+    private string _sourceFilter = string.Empty;
+    private string _severityFilter = string.Empty;
+    private bool _isRunningDemo;
+    private string? _statusMessage;
+    private bool _isError;
+
+    private IEnumerable<AnalysisSessionResult> FilteredHistory
+    {
+        get
+        {
+            IEnumerable<AnalysisSessionResult> query = _history;
+
+            if (!string.IsNullOrWhiteSpace(_searchTerm))
+            {
+                string term = _searchTerm.Trim();
+                query = query.Where(h =>
+                    h.AnalysisName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    h.BaselineProfile.DatasetName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    h.IncomingProfile.DatasetName.Contains(term, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (Enum.TryParse<AnalysisSourceType>(_sourceFilter, out var src))
+            {
+                query = query.Where(h => h.SourceType == src);
+            }
+
+            query = _severityFilter switch
+            {
+                "high" => query.Where(h => h.HighSeverityCount > 0),
+                "moderate" => query.Where(h => h.HighSeverityCount > 0 || h.ModerateSeverityCount > 0),
+                "clean" => query.Where(h => h.HighSeverityCount == 0 && h.ModerateSeverityCount == 0),
+                _ => query
+            };
+
+            return query;
+        }
+    }
+
+    protected override Task OnInitializedAsync()
+    {
+        _history = AnalysisService.GetSessionHistory();
+        return Task.CompletedTask;
+    }
+
+    private async Task RunDemoAsync()
+    {
+        _isRunningDemo = true;
+        _statusMessage = null;
+        _isError = false;
+
+        try
+        {
+            var result = await AnalysisService.RunDemoAnalysisAsync();
+            _history = AnalysisService.GetSessionHistory();
+            Navigation.NavigateTo($"/analysis/{result.Id}");
+        }
+        catch (Exception ex)
+        {
+            _isError = true;
+            _statusMessage = $"Demo run failed: {ex.Message}";
+        }
+        finally
+        {
+            _isRunningDemo = false;
+        }
+    }
+
+    private async Task ExportJsonAsync(AnalysisSessionResult item)
+    {
+        var bytes = ReportExportService.ExportJsonReport(item);
+        await DownloadAsync(bytes, $"shiftlens_{item.Id.ToString()[..8]}.json", "JSON report");
+    }
+
+    private async Task ExportCsvAsync(AnalysisSessionResult item)
+    {
+        var bytes = ReportExportService.ExportCsvComparisonReport(item);
+        await DownloadAsync(bytes, $"shiftlens_{item.Id.ToString()[..8]}.csv", "CSV comparison");
+    }
+
+    private async Task DownloadAsync(byte[] bytes, string fileName, string label)
+    {
+        _statusMessage = null;
+        _isError = false;
+
+        try
+        {
+            using var stream = new MemoryStream(bytes);
+            using var streamRef = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync("shiftLensDownloadFileFromStream", fileName, streamRef);
+            _statusMessage = $"Downloaded {label}: {fileName}.";
+        }
+        catch (Exception ex)
+        {
+            _isError = true;
+            _statusMessage = $"Export failed: {ex.Message}";
+        }
+    }
+
+    private void ClearFilters()
+    {
+        _searchTerm = string.Empty;
+        _sourceFilter = string.Empty;
+        _severityFilter = string.Empty;
+    }
+
+    private static DriftSeverity ResolveSessionSeverity(AnalysisSessionResult item)
+    {
+        if (item.HighSeverityCount > 0) return DriftSeverity.High;
+        if (item.ModerateSeverityCount > 0 || item.ChangedColumnsCount > 0) return DriftSeverity.Moderate;
+        return DriftSeverity.Low;
+    }
+}

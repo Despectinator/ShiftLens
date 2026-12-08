@@ -1,0 +1,119 @@
+@page "/about"
+
+<PageTitle>About ShiftLens</PageTitle>
+
+<div class="sl-page-header">
+    <div>
+        <h1>About ShiftLens</h1>
+        <p class="sl-page-subtitle">
+            Understand what changed. Know what matters. — Methodology, statistical foundations, and diagnostic boundaries.
+        </p>
+    </div>
+    <div class="sl-header-actions">
+        <a href="/new-analysis" class="btn btn-primary">Launch Comparison</a>
+    </div>
+</div>
+
+<section class="sl-about-grid">
+    <article class="sl-card">
+        <h2>What ShiftLens Solves</h2>
+        <p class="sl-assessment-text">
+            Production datasets evolve silently over time: upstream APIs drop optional fields, new payment categories appear,
+            numeric distributions drift toward higher values, and schema types regress. ShiftLens compares a reference
+            <strong>baseline</strong> CSV against a newer <strong>incoming</strong> CSV to surface structural, data-quality,
+            and distributional shifts in plain language.
+        </p>
+    </article>
+
+    <article class="sl-card">
+        <h2>Analysis Pipeline</h2>
+        <ol class="sl-ordered-list">
+            <li><strong>CSV Ingestion &amp; Validation:</strong> Validates file size, headers, duplicates, inconsistent row widths, and null tokens using <code>CsvHelper</code>.</li>
+            <li><strong>Dataset Profiling:</strong> Infers column types (<code>Numeric</code>, <code>Categorical</code>, <code>Date</code>, <code>Text</code>, <code>Empty</code>) and computes central tendency, spread, percentiles, IQR outliers, and category shares.</li>
+            <li><strong>Schema Comparison:</strong> Detects added, removed, and type-changed columns, row deltas, and Levenshtein-based heuristic rename suggestions.</li>
+            <li><strong>Drift &amp; Quality Detection:</strong> Calculates consistent-bin numerical PSI, category-union PSI, missingness deltas, and grounded investigation findings.</li>
+        </ol>
+    </article>
+</section>
+
+<section class="sl-card">
+    <h2>Statistical Methods &amp; PSI Thresholds</h2>
+    <div class="sl-about-grid">
+        <div>
+            <h3>Population Stability Index (PSI)</h3>
+            <p class="sl-card-subtitle">
+                Both numerical and categorical distributions are evaluated using smoothed, normalized proportions across aligned
+                bins (shared min–max bounds) or category unions:
+            </p>
+            <pre class="sl-formula-block">PSI = &Sigma; (q_i - p_i) * ln(q_i / p_i)</pre>
+            <p class="sl-card-subtitle">
+                Empty bins or newly introduced categories receive an epsilon floor (&epsilon; = 0.0001 default) and probability
+                re-normalization so calculations remain finite and non-negative without division-by-zero errors.
+            </p>
+        </div>
+
+        <div>
+            <h3>Heuristic Severity Thresholds</h3>
+            <div class="sl-threshold-list">
+                <div class="sl-threshold-row">
+                    <SeverityBadge Severity="DriftSeverity.Low" />
+                    <span><strong>PSI &lt; 0.10:</strong> Low distribution shift; aligns closely with baseline.</span>
+                </div>
+                <div class="sl-threshold-row">
+                    <SeverityBadge Severity="DriftSeverity.Moderate" />
+                    <span><strong>0.10 &le; PSI &lt; 0.25:</strong> Moderate shift; inspect segment mix or seasonality.</span>
+                </div>
+                <div class="sl-threshold-row">
+                    <SeverityBadge Severity="DriftSeverity.High" />
+                    <span><strong>PSI &ge; 0.25:</strong> Substantial shift; prioritize root-cause investigation.</span>
+                </div>
+            </div>
+            <p class="sl-card-subtitle" style="margin-top: 10px;">
+                These thresholds are configurable heuristics—not universal pass/fail laws. Appropriate cutoffs depend on sample size, bin count, and domain tolerance.
+            </p>
+        </div>
+    </div>
+</section>
+
+<section class="sl-about-grid">
+    <article class="sl-card">
+        <h2>Important Limitations</h2>
+        <ul class="sl-bullet-list">
+            <li><strong>Indicators, Not Proof of Failure:</strong> Statistical drift does not automatically prove predictive model failure or business loss—genuine customer growth or seasonal campaigns also produce high PSI.</li>
+            <li><strong>Univariate Scope:</strong> ShiftLens evaluates each column independently and does not test joint multivariate correlation shifts or label drift without ground-truth outcomes.</li>
+            <li><strong>In-Memory MVP Session:</strong> Uploaded files and analysis reports exist only in server memory for the active session and do not persist across restarts.</li>
+            <li><strong>Heuristic Rename Suggestions:</strong> Possible column renames are string-similarity hints requiring manual confirmation.</li>
+        </ul>
+    </article>
+
+    <article class="sl-card">
+        <h2>Technology Stack</h2>
+        <ul class="sl-bullet-list">
+            <li><strong>Runtime &amp; UI:</strong> .NET 10, ASP.NET Core Blazor Web App (Interactive Server render mode)</li>
+            <li><strong>Analysis Engine:</strong> Pure C# services registered via Dependency Injection</li>
+            <li><strong>CSV Processing &amp; Export:</strong> <code>CsvHelper 33.1.0</code> and <code>System.Text.Json</code></li>
+            <li><strong>Visualizations:</strong> C#-generated responsive SVG charts with native hover tooltips</li>
+            <li><strong>Verification:</strong> xUnit unit tests covering edge cases and statistical invariants</li>
+        </ul>
+    </article>
+</section>
+Final Build, Test, Run & Zip Commands
+Once every file from Parts 1, 2, and 3 is saved into ShiftLensSolution/:
+Bash
+cd ShiftLensSolution
+
+# 1. Create the solution file and attach both projects
+dotnet new sln -n ShiftLens
+dotnet sln add ShiftLens/ShiftLens.csproj
+dotnet sln add ShiftLens.Tests/ShiftLens.Tests.csproj
+
+# 2. Restore NuGet packages, build, and execute all unit tests
+dotnet restore
+dotnet build
+dotnet test --verbosity normal
+
+# 3. Run the ShiftLens Blazor Web App
+dotnet run --project ShiftLens/ShiftLens.csproj
+To package your complete working folder into a .zip archive afterwards:
+PowerShell (Windows): Compress-Archive -Path ShiftLensSolution -DestinationPath ShiftLensSolution.zip
+Bash (macOS / Linux): zip -r ShiftLensSolution.zip ShiftLensSolution

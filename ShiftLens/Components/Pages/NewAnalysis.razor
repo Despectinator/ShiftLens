@@ -1,0 +1,327 @@
+@page "/new-analysis"
+@inject ICsvProcessingService CsvProcessingService
+@inject IAnalysisService AnalysisService
+@inject NavigationManager Navigation
+
+<PageTitle>New Analysis — ShiftLens</PageTitle>
+
+<div class="sl-page-header">
+    <div>
+        <h1>New Dataset Comparison</h1>
+        <p class="sl-page-subtitle">
+            Upload a baseline CSV and an incoming CSV, configure drift sensitivity, and execute the C# statistical comparison engine.
+        </p>
+    </div>
+    <div class="sl-header-actions">
+        <button type="button"
+                class="btn btn-secondary"
+                disabled="@IsBusy"
+                @onclick="LoadDemoDatasetAsync">
+            @if (_isRunningDemo)
+            {
+                <span class="sl-spinner"></span>
+                <span>Processing Demo CSVs...</span>
+            }
+            else
+            {
+                <span>Load Demo Dataset</span>
+            }
+        </button>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_executionError))
+{
+    <div class="sl-alert alert-danger" role="alert">
+        <div class="sl-alert-title">Analysis Error</div>
+        <p>@_executionError</p>
+    </div>
+}
+
+<div class="sl-upload-grid">
+    <FileUpload Label="1. Baseline Dataset (Reference)"
+                RoleDescription="Historical or expected reference snapshot"
+                InputId="baseline-csv-input"
+                MaxFileSizeBytes="@MaxFileSizeBytes"
+                IsProcessing="@_isParsingBaseline"
+                ValidationResult="@_baselineValidation"
+                SelectedFileName="@_baselineFileName"
+                OnFileSelected="HandleBaselineUploadAsync"
+                OnClear="ClearBaseline" />
+
+    <FileUpload Label="2. Incoming Dataset (Current)"
+                RoleDescription="Newer batch or production extract to compare against baseline"
+                InputId="incoming-csv-input"
+                MaxFileSizeBytes="@MaxFileSizeBytes"
+                IsProcessing="@_isParsingIncoming"
+                ValidationResult="@_incomingValidation"
+                SelectedFileName="@_incomingFileName"
+                OnFileSelected="HandleIncomingUploadAsync"
+                OnClear="ClearIncoming" />
+</div>
+
+<section class="sl-card">
+    <div class="sl-card-header">
+        <div>
+            <h2>3. Analysis Configuration</h2>
+            <p class="sl-card-subtitle">
+                PSI thresholds below are configurable heuristics (&lt;0.10 low, 0.10–0.25 moderate, &ge;0.25 high) and depend on your domain tolerance.
+            </p>
+        </div>
+    </div>
+
+    <EditForm Model="_configuration" OnValidSubmit="HandleValidSubmitAsync" class="sl-form">
+        <DataAnnotationsValidator />
+        <ValidationSummary class="sl-validation-summary" />
+
+        <div class="sl-form-grid">
+            <div class="sl-field">
+                <label for="analysis-name">Analysis Name</label>
+                <InputText id="analysis-name" class="sl-input" @bind-Value="_configuration.AnalysisName" />
+                <ValidationMessage For="@(() => _configuration.AnalysisName)" class="sl-field-error" />
+            </div>
+
+            <div class="sl-field">
+                <label for="bin-count">Histogram Bins (Numeric PSI)</label>
+                <InputSelect id="bin-count" class="sl-input" @bind-Value="_configuration.HistogramBinCount">
+                    <option value="5">5 bins (coarse)</option>
+                    <option value="8">8 bins</option>
+                    <option value="10">10 bins (default)</option>
+                    <option value="12">12 bins</option>
+                    <option value="15">15 bins</option>
+                    <option value="20">20 bins (granular)</option>
+                    <option value="25">25 bins</option>
+                    <option value="30">30 bins</option>
+                </InputSelect>
+                <ValidationMessage For="@(() => _configuration.HistogramBinCount)" class="sl-field-error" />
+            </div>
+
+            <div class="sl-field">
+                <label for="mod-psi">Moderate PSI Threshold</label>
+                <InputNumber id="mod-psi" class="sl-input" step="0.01" @bind-Value="_configuration.ModeratePsiThreshold" />
+                <ValidationMessage For="@(() => _configuration.ModeratePsiThreshold)" class="sl-field-error" />
+            </div>
+
+            <div class="sl-field">
+                <label for="high-psi">High PSI Threshold</label>
+                <InputNumber id="high-psi" class="sl-input" step="0.01" @bind-Value="_configuration.HighPsiThreshold" />
+                <ValidationMessage For="@(() => _configuration.HighPsiThreshold)" class="sl-field-error" />
+            </div>
+
+            <div class="sl-field">
+                <label for="missing-delta">Missing-Value Alert Delta (pp)</label>
+                <InputNumber id="missing-delta" class="sl-input" step="0.5" @bind-Value="_configuration.MissingPercentageAlertThreshold" />
+                <ValidationMessage For="@(() => _configuration.MissingPercentageAlertThreshold)" class="sl-field-error" />
+            </div>
+
+            <div class="sl-field">
+                <label for="max-categories">Max Categories in Charts</label>
+                <InputSelect id="max-categories" class="sl-input" @bind-Value="_configuration.MaxCategoriesToDisplay">
+                    <option value="5">Top 5</option>
+                    <option value="8">Top 8</option>
+                    <option value="10">Top 10 (default)</option>
+                    <option value="15">Top 15</option>
+                    <option value="20">Top 20</option>
+                </InputSelect>
+                <ValidationMessage For="@(() => _configuration.MaxCategoriesToDisplay)" class="sl-field-error" />
+            </div>
+        </div>
+
+        <div class="sl-field">
+            <label for="analysis-notes">Notes (Optional)</label>
+            <InputTextArea id="analysis-notes"
+                           class="sl-input sl-textarea"
+                           rows="2"
+                           placeholder="e.g., Comparing Q3 baseline export vs October production batch..."
+                           @bind-Value="_configuration.Notes" />
+            <ValidationMessage For="@(() => _configuration.Notes)" class="sl-field-error" />
+        </div>
+
+        <div class="sl-checkbox-row">
+            <InputCheckbox id="rename-suggestions" @bind-Value="_configuration.EnableRenameSuggestions" />
+            <label for="rename-suggestions">
+                Suggest possible column renames between removed and added columns (heuristic suggestions only)
+            </label>
+        </div>
+
+        <div class="sl-form-footer">
+            <div class="sl-readiness-status">
+                @if (CanRunAnalysis)
+                {
+                    <span class="sl-badge badge-low">Ready</span>
+                    <span>Both baseline and incoming datasets passed CSV validation.</span>
+                }
+                else
+                {
+                    <span class="sl-badge badge-moderate">Waiting for files</span>
+                    <span>Upload and validate both CSV datasets to run the comparison.</span>
+                }
+            </div>
+
+            <button type="submit"
+                    class="btn btn-primary"
+                    disabled="@(!CanRunAnalysis || IsBusy)">
+                @if (_isRunningAnalysis)
+                {
+                    <span class="sl-spinner"></span>
+                    <span>@_progressMessage</span>
+                }
+                else
+                {
+                    <span>Run Drift Analysis</span>
+                }
+            </button>
+        </div>
+    </EditForm>
+</section>
+
+@code {
+    private const long MaxFileSizeBytes = 25 * 1024 * 1024;
+
+    private readonly AnalysisConfiguration _configuration = new();
+
+    private CsvValidationResult? _baselineValidation;
+    private CsvValidationResult? _incomingValidation;
+    private string? _baselineFileName;
+    private string? _incomingFileName;
+
+    private bool _isParsingBaseline;
+    private bool _isParsingIncoming;
+    private bool _isRunningAnalysis;
+    private bool _isRunningDemo;
+    private string _progressMessage = "Analyzing datasets...";
+    private string? _executionError;
+
+    private bool IsBusy => _isParsingBaseline || _isParsingIncoming || _isRunningAnalysis || _isRunningDemo;
+
+    private bool CanRunAnalysis =>
+        _baselineValidation?.IsValid == true &&
+        _incomingValidation?.IsValid == true;
+
+    private async Task HandleBaselineUploadAsync(IBrowserFile file)
+    {
+        _isParsingBaseline = true;
+        _baselineFileName = file.Name;
+        _executionError = null;
+        StateHasChanged();
+
+        try
+        {
+            _baselineValidation = await ReadAndValidateCsvAsync(file);
+        }
+        finally
+        {
+            _isParsingBaseline = false;
+        }
+    }
+
+    private async Task HandleIncomingUploadAsync(IBrowserFile file)
+    {
+        _isParsingIncoming = true;
+        _incomingFileName = file.Name;
+        _executionError = null;
+        StateHasChanged();
+
+        try
+        {
+            _incomingValidation = await ReadAndValidateCsvAsync(file);
+        }
+        finally
+        {
+            _isParsingIncoming = false;
+        }
+    }
+
+    private async Task<CsvValidationResult> ReadAndValidateCsvAsync(IBrowserFile file)
+    {
+        if (file.Size > MaxFileSizeBytes)
+        {
+            var oversized = new CsvValidationResult();
+            oversized.Errors.Add(
+                $"'{file.Name}' ({file.Size / (1024d * 1024d):F2} MB) exceeds the {MaxFileSizeBytes / (1024d * 1024d):F0} MB upload limit.");
+            return oversized;
+        }
+
+        try
+        {
+            await using var stream = file.OpenReadStream(MaxFileSizeBytes);
+            return await CsvProcessingService.ParseAndValidateAsync(
+                stream,
+                file.Name,
+                file.Size,
+                MaxFileSizeBytes);
+        }
+        catch (Exception ex)
+        {
+            var failed = new CsvValidationResult();
+            failed.Errors.Add($"Failed to read '{file.Name}': {ex.Message}");
+            return failed;
+        }
+    }
+
+    private void ClearBaseline()
+    {
+        _baselineValidation = null;
+        _baselineFileName = null;
+    }
+
+    private void ClearIncoming()
+    {
+        _incomingValidation = null;
+        _incomingFileName = null;
+    }
+
+    private async Task HandleValidSubmitAsync()
+    {
+        if (!CanRunAnalysis)
+        {
+            _executionError = "Please upload and validate both baseline and incoming CSV files before running an analysis.";
+            return;
+        }
+
+        _isRunningAnalysis = true;
+        _executionError = null;
+        _progressMessage = "Profiling datasets & computing drift...";
+        StateHasChanged();
+
+        try
+        {
+            var result = await AnalysisService.RunAnalysisAsync(
+                _baselineValidation!.Dataset!,
+                _incomingValidation!.Dataset!,
+                _configuration,
+                AnalysisSourceType.UserUpload);
+
+            Navigation.NavigateTo($"/analysis/{result.Id}");
+        }
+        catch (Exception ex)
+        {
+            _executionError = $"Analysis could not be completed: {ex.Message}";
+        }
+        finally
+        {
+            _isRunningAnalysis = false;
+        }
+    }
+
+    private async Task LoadDemoDatasetAsync()
+    {
+        _isRunningDemo = true;
+        _executionError = null;
+        StateHasChanged();
+
+        try
+        {
+            var result = await AnalysisService.RunDemoAnalysisAsync();
+            Navigation.NavigateTo($"/analysis/{result.Id}");
+        }
+        catch (Exception ex)
+        {
+            _executionError = $"Demo dataset run failed: {ex.Message}";
+        }
+        finally
+        {
+            _isRunningDemo = false;
+        }
+    }
+}

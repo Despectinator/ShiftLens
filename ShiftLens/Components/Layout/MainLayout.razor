@@ -1,0 +1,48 @@
+@inherits LayoutComponentBase
+
+<div class="sl-shell">
+    <header class="sl-app-header">
+        <a class="sl-brand" href="/" aria-label="ShiftLens home">
+            <span class="sl-brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 28 20" width="28" height="20" fill="none" stroke="currentColor" stroke-width="1.7">
+                    <path d="M2 15.5h5.2l3-10 5.1 13 3.2-9h7.5" />
+                </svg>
+            </span>
+            <span class="sl-brand-name">SHIFT<span>LENS</span></span>
+        </a>
+
+        <div class="sl-header-navigation">
+            <NavMenu OnNavigate="CloseMobileNav" />
+        </div>
+
+        <div class="sl-header-actions">
+            <span class="sl-header-session"><span class="sl-status-dot"></span>SESSION</span>
+            <a href="/new-analysis" class="btn btn-primary btn-sm">New comparison</a>
+            <button type="button" class="sl-menu-btn" @onclick="ToggleMobileNav" aria-label="Toggle navigation menu" aria-expanded="@_mobileNavOpen">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M4 7h16M4 12h16M4 17h16" />
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    @if (_mobileNavOpen)
+    {
+        <div class="sl-mobile-nav">
+            <NavMenu OnNavigate="CloseMobileNav" />
+        </div>
+        <button type="button" class="sl-mobile-backdrop" aria-label="Close navigation menu" @onclick="CloseMobileNav"></button>
+    }
+
+    <main class="sl-content">
+        @Body
+    </main>
+</div>
+
+@code {
+    private bool _mobileNavOpen;
+
+    private void ToggleMobileNav() => _mobileNavOpen = !_mobileNavOpen;
+
+    private void CloseMobileNav() => _mobileNavOpen = false;
+}

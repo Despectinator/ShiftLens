@@ -1,0 +1,245 @@
+<div class="sl-table-controls">
+    <div class="sl-filter-group">
+        <input type="text"
+               class="sl-input sl-search-input"
+               placeholder="Filter by column name..."
+               @bind="_searchTerm"
+               @bind:event="oninput"
+               aria-label="Filter columns by name" />
+
+        <select class="sl-input" @bind="_severityFilter" aria-label="Filter by severity">
+            <option value="">All Severities</option>
+            <option value="@DriftSeverity.High">High Severity</option>
+            <option value="@DriftSeverity.Moderate">Moderate Severity</option>
+            <option value="@DriftSeverity.Low">Low Severity</option>
+        </select>
+
+        <select class="sl-input" @bind="_statusFilter" aria-label="Filter by change status">
+            <option value="">All Statuses</option>
+            <option value="@ColumnChangeStatus.Drifted">Drifted</option>
+            <option value="@ColumnChangeStatus.QualityDegraded">Quality Degraded</option>
+            <option value="@ColumnChangeStatus.SchemaChanged">Schema Changed</option>
+            <option value="@ColumnChangeStatus.Added">Added</option>
+            <option value="@ColumnChangeStatus.Removed">Removed</option>
+            <option value="@ColumnChangeStatus.Stable">Stable</option>
+        </select>
+    </div>
+
+    <div class="sl-filter-summary">
+        Showing <strong>@FilteredColumns.Count()</strong> of <strong>@Columns.Count</strong> columns
+    </div>
+</div>
+
+@if (!FilteredColumns.Any())
+{
+    <div class="sl-inline-empty">
+        <p>No columns match the current filter criteria.</p>
+        <button type="button" class="btn btn-ghost btn-sm" @onclick="ResetFilters">Reset Filters</button>
+    </div>
+}
+else
+{
+    <div class="sl-table-wrap">
+        <table class="sl-table sl-table-sortable">
+            <thead>
+                <tr>
+                    <th>
+                        <button type="button" class="sl-sort-btn" @onclick='() => ToggleSort("name")'>
+                            Column @SortIndicator("name")
+                        </button>
+                    </th>
+                    <th>
+                        <button type="button" class="sl-sort-btn" @onclick='() => ToggleSort("type")'>
+                            Type @SortIndicator("type")
+                        </button>
+                    </th>
+                    <th>
+                        <button type="button" class="sl-sort-btn" @onclick='() => ToggleSort("baseMissing")'>
+                            Base Missing % @SortIndicator("baseMissing")
+                        </button>
+                    </th>
+                    <th>
+                        <button type="button" class="sl-sort-btn" @onclick='() => ToggleSort("incMissing")'>
+                            Inc Missing % @SortIndicator("incMissing")
+                        </button>
+                    </th>
+                    <th>
+                        <button type="button" class="sl-sort-btn" @onclick='() => ToggleSort("psi")'>
+                            Drift Metric @SortIndicator("psi")
+                        </button>
+                    </th>
+                    <th>
+                        <button type="button" class="sl-sort-btn" @onclick='() => ToggleSort("severity")'>
+                            Severity @SortIndicator("severity")
+                        </button>
+                    </th>
+                    <th>
+                        <button type="button" class="sl-sort-btn" @onclick='() => ToggleSort("status")'>
+                            Change Status @SortIndicator("status")
+                        </button>
+                    </th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var col in FilteredColumns)
+                {
+                    <tr>
+                        <td>
+                            <div class="sl-cell-strong sl-cell-mono">@col.ColumnName</div>
+                            @if (col.QualityFlags.Count > 0)
+                            {
+                                <div class="sl-flag-row">
+                                    @foreach (var flag in col.QualityFlags.Take(2))
+                                    {
+                                        <span class="sl-mini-flag">@flag</span>
+                                    }
+                                </div>
+                            }
+                        </td>
+                        <td class="sl-cell-mono">
+                            @FormatType(col)
+                        </td>
+                        <td class="sl-cell-mono">
+                            @(col.BaselineMissingPercentage.HasValue ? $"{col.BaselineMissingPercentage.Value:F1}%" : "—")
+                        </td>
+                        <td class="sl-cell-mono">
+                            @if (col.IncomingMissingPercentage.HasValue)
+                            {
+                                <span>@($"{col.IncomingMissingPercentage.Value:F1}%")</span>
+                                @if (col.MissingPercentageDelta.HasValue && Math.Abs(col.MissingPercentageDelta.Value) >= 0.5)
+                                {
+                                    <span class="sl-delta-inline @(col.MissingPercentageDelta.Value > 0 ? "delta-up" : "delta-down")">
+                                        (@($"{col.MissingPercentageDelta.Value:+0.0;-0.0;0.0}") pp)
+                                    </span>
+                                }
+                            }
+                            else
+                            {
+                                <span>—</span>
+                            }
+                        </td>
+                        <td class="sl-cell-mono">@col.DriftMetricDisplay</td>
+                        <td>
+                            <SeverityBadge Severity="@col.OverallSeverity" />
+                        </td>
+                        <td>
+                            <span class="sl-status-chip status-@col.ChangeStatus.ToString().ToLowerInvariant()">
+                                @FormatStatus(col.ChangeStatus)
+                            </span>
+                        </td>
+                        <td class="sl-cell-right">
+                            <button type="button"
+                                    class="btn btn-secondary btn-sm"
+                                    @onclick="() => OnSelectColumn.InvokeAsync(col.ColumnName)">
+                                Inspect
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ColumnDriftResult> Columns { get; set; } = Array.Empty<ColumnDriftResult>();
+
+    [Parameter]
+    public EventCallback<string> OnSelectColumn { get; set; }
+
+    private string _searchTerm = string.Empty;
+    private string _severityFilter = string.Empty;
+    private string _statusFilter = string.Empty;
+    private string _sortBy = "severity";
+    private bool _sortDescending = true;
+
+    private IEnumerable<ColumnDriftResult> FilteredColumns
+    {
+        get
+        {
+            IEnumerable<ColumnDriftResult> query = Columns;
+
+            if (!string.IsNullOrWhiteSpace(_searchTerm))
+            {
+                query = query.Where(c => c.ColumnName.Contains(_searchTerm.Trim(), StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (Enum.TryParse<DriftSeverity>(_severityFilter, out var sev))
+            {
+                query = query.Where(c => c.OverallSeverity == sev);
+            }
+
+            if (Enum.TryParse<ColumnChangeStatus>(_statusFilter, out var status))
+            {
+                query = query.Where(c => c.ChangeStatus == status);
+            }
+
+            query = (_sortBy, _sortDescending) switch
+            {
+                ("name", true) => query.OrderByDescending(c => c.ColumnName, StringComparer.OrdinalIgnoreCase),
+                ("name", false) => query.OrderBy(c => c.ColumnName, StringComparer.OrdinalIgnoreCase),
+                ("type", true) => query.OrderByDescending(c => FormatType(c)),
+                ("type", false) => query.OrderBy(c => FormatType(c)),
+                ("baseMissing", true) => query.OrderByDescending(c => c.BaselineMissingPercentage ?? -1),
+                ("baseMissing", false) => query.OrderBy(c => c.BaselineMissingPercentage ?? -1),
+                ("incMissing", true) => query.OrderByDescending(c => c.IncomingMissingPercentage ?? -1),
+                ("incMissing", false) => query.OrderBy(c => c.IncomingMissingPercentage ?? -1),
+                ("psi", true) => query.OrderByDescending(c => c.PsiScore ?? -1),
+                ("psi", false) => query.OrderBy(c => c.PsiScore ?? double.MaxValue),
+                ("status", true) => query.OrderByDescending(c => c.ChangeStatus),
+                ("status", false) => query.OrderBy(c => c.ChangeStatus),
+                ("severity", false) => query.OrderBy(c => c.OverallSeverity).ThenBy(c => c.PsiScore ?? -1),
+                _ => query.OrderByDescending(c => c.OverallSeverity).ThenByDescending(c => c.PsiScore ?? -1)
+            };
+
+            return query;
+        }
+    }
+
+    private void ToggleSort(string key)
+    {
+        if (_sortBy == key)
+        {
+            _sortDescending = !_sortDescending;
+        }
+        else
+        {
+            _sortBy = key;
+            _sortDescending = key is "severity" or "psi" or "incMissing" or "baseMissing";
+        }
+    }
+
+    private string SortIndicator(string key)
+    {
+        if (_sortBy != key) return "";
+        return _sortDescending ? "▼" : "▲";
+    }
+
+    private void ResetFilters()
+    {
+        _searchTerm = string.Empty;
+        _severityFilter = string.Empty;
+        _statusFilter = string.Empty;
+    }
+
+    private static string FormatType(ColumnDriftResult col)
+    {
+        if (col.BaselineType.HasValue && col.IncomingType.HasValue)
+        {
+            return col.BaselineType == col.IncomingType
+                ? col.BaselineType.Value.ToString()
+                : $"{col.BaselineType} -> {col.IncomingType}";
+        }
+
+        return (col.BaselineType ?? col.IncomingType)?.ToString() ?? "Unknown";
+    }
+
+    private static string FormatStatus(ColumnChangeStatus status) => status switch
+    {
+        ColumnChangeStatus.QualityDegraded => "Quality Degraded",
+        ColumnChangeStatus.SchemaChanged => "Schema Changed",
+        _ => status.ToString()
+    };
+}

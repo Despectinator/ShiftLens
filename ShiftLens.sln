@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShiftLens", "ShiftLens\ShiftLens.csproj", "{6C34D5D2-992C-4C50-8580-82F597C353B9}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShiftLens.Tests", "ShiftLens.Tests\ShiftLens.Tests.csproj", "{7D6AE6E3-A03D-4D61-9691-93A08D046C4A}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{6C34D5D2-992C-4C50-8580-82F597C353B9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6C34D5D2-992C-4C50-8580-82F597C353B9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6C34D5D2-992C-4C50-8580-82F597C353B9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6C34D5D2-992C-4C50-8580-82F597C353B9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7D6AE6E3-A03D-4D61-9691-93A08D046C4A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7D6AE6E3-A03D-4D61-9691-93A08D046C4A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7D6AE6E3-A03D-4D61-9691-93A08D046C4A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7D6AE6E3-A03D-4D61-9691-93A08D046C4A}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

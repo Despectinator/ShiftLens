@@ -1,0 +1,31 @@
+<div class="sl-metric-card tone-@Tone">
+    <div class="sl-metric-header">
+        <span class="sl-metric-label">@Label</span>
+    </div>
+    <div class="sl-metric-value">@Value</div>
+    @if (!string.IsNullOrWhiteSpace(Subtitle))
+    {
+        <div class="sl-metric-subtitle">@Subtitle</div>
+    }
+    @if (ChildContent is not null)
+    {
+        <div class="sl-metric-extra">@ChildContent</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public string Value { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? Subtitle { get; set; }
+
+    [Parameter]
+    public string Tone { get; set; } = "default";
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

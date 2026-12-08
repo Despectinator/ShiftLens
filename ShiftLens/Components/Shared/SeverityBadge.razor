@@ -1,0 +1,23 @@
+<span class="sl-badge @BadgeClass">
+    <span class="sl-badge-dot"></span>
+    @LabelText
+</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public DriftSeverity Severity { get; set; }
+
+    private string BadgeClass => Severity switch
+    {
+        DriftSeverity.High => "badge-high",
+        DriftSeverity.Moderate => "badge-moderate",
+        _ => "badge-low"
+    };
+
+    private string LabelText => Severity switch
+    {
+        DriftSeverity.High => "High",
+        DriftSeverity.Moderate => "Moderate",
+        _ => "Low"
+    };
+}

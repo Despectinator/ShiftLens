@@ -1,0 +1,16 @@
+<nav class="sl-nav" aria-label="Primary navigation">
+    <NavLink class="sl-nav-link" href="" Match="NavLinkMatch.All" @onclick="NotifyNavigatedAsync">Overview</NavLink>
+    <NavLink class="sl-nav-link" href="new-analysis" @onclick="NotifyNavigatedAsync">Compare</NavLink>
+    <NavLink class="sl-nav-link" href="history" @onclick="NotifyNavigatedAsync">History</NavLink>
+    <NavLink class="sl-nav-link" href="about" @onclick="NotifyNavigatedAsync">Method</NavLink>
+</nav>
+
+@code {
+    [Parameter]
+    public EventCallback OnNavigate { get; set; }
+
+    private Task NotifyNavigatedAsync()
+    {
+        return OnNavigate.HasDelegate ? OnNavigate.InvokeAsync() : Task.CompletedTask;
+    }
+}

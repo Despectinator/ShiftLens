@@ -1,0 +1,364 @@
+@page "/analysis/{AnalysisId:guid}/column/{ColumnName}"
+@inject IAnalysisService AnalysisService
+@inject NavigationManager Navigation
+
+<PageTitle>@_decodedColumnName — Column Details — ShiftLens</PageTitle>
+
+@if (_session is null)
+{
+    <section class="empty-state">
+        <div class="empty-state-icon">?</div>
+        <h2>Analysis Session Not Found</h2>
+        <p>This in-memory analysis session is unavailable or expired after an application restart.</p>
+        <div class="empty-state-actions">
+            <a href="/" class="btn btn-secondary">Back to Overview</a>
+            <a href="/new-analysis" class="btn btn-primary">New Analysis</a>
+        </div>
+    </section>
+}
+else if (_drift is null)
+{
+    <section class="empty-state">
+        <div class="empty-state-icon">?</div>
+        <h2>Column Not Found</h2>
+        <p>Column <span class="sl-cell-mono">@_decodedColumnName</span> does not exist in analysis "@_session.AnalysisName".</p>
+        <div class="empty-state-actions">
+            <a href="/analysis/@AnalysisId" class="btn btn-primary">Return to Analysis Report</a>
+        </div>
+    </section>
+}
+else
+{
+    <div class="sl-page-header">
+        <div>
+            <div class="sl-breadcrumb">
+                <a href="/analysis/@AnalysisId">&larr; Back to @_session.AnalysisName</a>
+            </div>
+            <div class="sl-title-with-tag">
+                <h1 class="sl-cell-mono">@_drift.ColumnName</h1>
+                <SeverityBadge Severity="@_drift.OverallSeverity" />
+                <span class="sl-status-chip status-@_drift.ChangeStatus.ToString().ToLowerInvariant()">@_drift.ChangeStatus</span>
+            </div>
+            <p class="sl-page-subtitle">
+                Baseline Type: <strong>@(_drift.BaselineType?.ToString() ?? "Absent")</strong> •
+                Incoming Type: <strong>@(_drift.IncomingType?.ToString() ?? "Absent")</strong> •
+                Drift Metric: <span class="sl-cell-mono">@_drift.DriftMetricDisplay</span>
+            </p>
+        </div>
+
+        <div class="sl-header-actions">
+            <select class="sl-input" value="@_drift.ColumnName" @onchange="OnSwitchColumn" aria-label="Switch column">
+                @foreach (var col in _session.ColumnDrifts)
+                {
+                    <option value="@col.ColumnName">@col.ColumnName (@col.OverallSeverity)</option>
+                }
+            </select>
+        </div>
+    </div>
+
+    <section class="sl-kpi-grid">
+        <MetricCard Label="Drift Score"
+                    Value="@(_drift.PsiScore.HasValue ? _drift.PsiScore.Value.ToString("F3") : "N/A")"
+                    Subtitle="@(_drift.PsiSeverity.HasValue ? $"PSI Classification: {_drift.PsiSeverity}" : _drift.DriftMetricDisplay)"
+                    Tone="@SeverityTone(_drift.OverallSeverity)" />
+
+        <MetricCard Label="Baseline Missing"
+                    Value="@(_drift.BaselineMissingPercentage.HasValue ? $"{_drift.BaselineMissingPercentage.Value:F2}%" : "N/A")"
+                    Subtitle="@(_baseCol is not null ? $"{_baseCol.MissingCount:N0} of {_baseCol.TotalCount:N0} rows" : "Column absent")"
+                    Tone="default" />
+
+        <MetricCard Label="Incoming Missing"
+                    Value="@(_drift.IncomingMissingPercentage.HasValue ? $"{_drift.IncomingMissingPercentage.Value:F2}%" : "N/A")"
+                    Subtitle="@(_incCol is not null ? $"{_incCol.MissingCount:N0} of {_incCol.TotalCount:N0} rows" : "Column absent")"
+                    Tone="@((_drift.MissingPercentageDelta ?? 0) >= _session.Configuration.MissingPercentageAlertThreshold ? "moderate" : "default")" />
+
+        <MetricCard Label="Missing Delta"
+                    Value="@(_drift.MissingPercentageDelta.HasValue ? $"{_drift.MissingPercentageDelta.Value:+0.00;-0.00;0.00} pp" : "N/A")"
+                    Subtitle="Percentage-point change"
+                    Tone="info" />
+    </section>
+
+    <section class="sl-card">
+        <div class="sl-card-header">
+            <div>
+                <h2>Diagnostic Explanation &amp; Investigation Guidance</h2>
+                @if (_drift.QualityFlags.Count > 0)
+                {
+                    <div class="sl-flag-row">
+                        @foreach (var flag in _drift.QualityFlags)
+                        {
+                            <span class="sl-mini-flag">@flag</span>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="sl-detail-guidance-grid">
+            <div class="sl-finding-section">
+                <div class="sl-finding-section-label">Observed Change</div>
+                <p>@_drift.Explanation</p>
+            </div>
+            <div class="sl-finding-section sl-finding-recommendation">
+                <div class="sl-finding-section-label">Recommended Investigation</div>
+                <p>@_drift.RecommendedInvestigation</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="sl-card">
+        <div class="sl-card-header">
+            <div>
+                <h2>Distribution Comparison</h2>
+                <p class="sl-card-subtitle">Computed directly from non-null baseline and incoming observations.</p>
+            </div>
+        </div>
+
+        <DistributionChart ColumnDrift="@_drift"
+                           MaxCategories="@_session.Configuration.MaxCategoriesToDisplay" />
+    </section>
+
+    <section class="sl-card">
+        <div class="sl-card-header">
+            <div>
+                <h2>Baseline vs Incoming Profile</h2>
+                <p class="sl-card-subtitle">Side-by-side statistical summary.</p>
+            </div>
+        </div>
+
+        <div class="sl-table-wrap">
+            <table class="sl-table">
+                <thead>
+                    <tr>
+                        <th>Metric</th>
+                        <th>Baseline (@_session.BaselineProfile.DatasetName)</th>
+                        <th>Incoming (@_session.IncomingProfile.DatasetName)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Inferred Data Type</td>
+                        <td class="sl-cell-mono">@(_baseCol?.InferredType.ToString() ?? "Absent")</td>
+                        <td class="sl-cell-mono">@(_incCol?.InferredType.ToString() ?? "Absent")</td>
+                    </tr>
+                    <tr>
+                        <td>Total Rows</td>
+                        <td class="sl-cell-mono">@(_baseCol?.TotalCount.ToString("N0") ?? "—")</td>
+                        <td class="sl-cell-mono">@(_incCol?.TotalCount.ToString("N0") ?? "—")</td>
+                    </tr>
+                    <tr>
+                        <td>Non-Null Values</td>
+                        <td class="sl-cell-mono">@(_baseCol?.NonNullCount.ToString("N0") ?? "—")</td>
+                        <td class="sl-cell-mono">@(_incCol?.NonNullCount.ToString("N0") ?? "—")</td>
+                    </tr>
+                    <tr>
+                        <td>Missing Values</td>
+                        <td class="sl-cell-mono">@(_baseCol is not null ? $"{_baseCol.MissingCount:N0} ({_baseCol.MissingPercentage:F2}%)" : "—")</td>
+                        <td class="sl-cell-mono">@(_incCol is not null ? $"{_incCol.MissingCount:N0} ({_incCol.MissingPercentage:F2}%)" : "—")</td>
+                    </tr>
+                    <tr>
+                        <td>Distinct Values</td>
+                        <td class="sl-cell-mono">@(_baseCol?.DistinctCount.ToString("N0") ?? "—")</td>
+                        <td class="sl-cell-mono">@(_incCol?.DistinctCount.ToString("N0") ?? "—")</td>
+                    </tr>
+
+                    @if (_baseCol?.NumericStats is not null || _incCol?.NumericStats is not null)
+                    {
+                        var bn = _baseCol?.NumericStats;
+                        var inc = _incCol?.NumericStats;
+                        <tr><td>Mean</td><td class="sl-cell-mono">@FmtNum(bn?.Mean)</td><td class="sl-cell-mono">@FmtNum(inc?.Mean)</td></tr>
+                        <tr><td>Standard Deviation</td><td class="sl-cell-mono">@FmtNum(bn?.StandardDeviation)</td><td class="sl-cell-mono">@FmtNum(inc?.StandardDeviation)</td></tr>
+                        <tr><td>Minimum</td><td class="sl-cell-mono">@FmtNum(bn?.Min)</td><td class="sl-cell-mono">@FmtNum(inc?.Min)</td></tr>
+                        <tr><td>10th Percentile (P10)</td><td class="sl-cell-mono">@FmtNum(bn?.P10)</td><td class="sl-cell-mono">@FmtNum(inc?.P10)</td></tr>
+                        <tr><td>25th Percentile (P25)</td><td class="sl-cell-mono">@FmtNum(bn?.P25)</td><td class="sl-cell-mono">@FmtNum(inc?.P25)</td></tr>
+                        <tr><td>Median (P50)</td><td class="sl-cell-mono">@FmtNum(bn?.Median)</td><td class="sl-cell-mono">@FmtNum(inc?.Median)</td></tr>
+                        <tr><td>75th Percentile (P75)</td><td class="sl-cell-mono">@FmtNum(bn?.P75)</td><td class="sl-cell-mono">@FmtNum(inc?.P75)</td></tr>
+                        <tr><td>90th Percentile (P90)</td><td class="sl-cell-mono">@FmtNum(bn?.P90)</td><td class="sl-cell-mono">@FmtNum(inc?.P90)</td></tr>
+                        <tr><td>Maximum</td><td class="sl-cell-mono">@FmtNum(bn?.Max)</td><td class="sl-cell-mono">@FmtNum(inc?.Max)</td></tr>
+                        <tr><td>IQR Outliers (1.5x IQR)</td><td class="sl-cell-mono">@(bn?.OutlierCount.ToString("N0") ?? "—")</td><td class="sl-cell-mono">@(inc?.OutlierCount.ToString("N0") ?? "—")</td></tr>
+                    }
+
+                    @if (_baseCol?.CategoricalStats is not null || _incCol?.CategoricalStats is not null)
+                    {
+                        var bc = _baseCol?.CategoricalStats;
+                        var ic = _incCol?.CategoricalStats;
+                        <tr>
+                            <td>Unique Categories</td>
+                            <td class="sl-cell-mono">@(bc?.UniqueCount.ToString("N0") ?? "—")</td>
+                            <td class="sl-cell-mono">@(ic?.UniqueCount.ToString("N0") ?? "—")</td>
+                        </tr>
+                        <tr>
+                            <td>Dominant Category</td>
+                            <td class="sl-cell-mono">@(bc?.DominantCategory is not null ? $"{bc.DominantCategory} ({bc.DominantPercentage:F1}%)" : "—")</td>
+                            <td class="sl-cell-mono">@(ic?.DominantCategory is not null ? $"{ic.DominantCategory} ({ic.DominantPercentage:F1}%)" : "—")</td>
+                        </tr>
+                    }
+
+                    @if (_baseCol?.DateStats is not null || _incCol?.DateStats is not null)
+                    {
+                        var bd = _baseCol?.DateStats;
+                        var id = _incCol?.DateStats;
+                        <tr>
+                            <td>Date Range</td>
+                            <td class="sl-cell-mono">@(bd is not null ? $"{bd.MinDate:yyyy-MM-dd} to {bd.MaxDate:yyyy-MM-dd}" : "—")</td>
+                            <td class="sl-cell-mono">@(id is not null ? $"{id.MinDate:yyyy-MM-dd} to {id.MaxDate:yyyy-MM-dd}" : "—")</td>
+                        </tr>
+                    }
+
+                    @if (_baseCol?.TextStats is not null || _incCol?.TextStats is not null)
+                    {
+                        var bt = _baseCol?.TextStats;
+                        var it = _incCol?.TextStats;
+                        <tr>
+                            <td>String Length (Min / Avg / Max)</td>
+                            <td class="sl-cell-mono">@(bt is not null ? $"{bt.MinLength} / {bt.AverageLength:F1} / {bt.MaxLength}" : "—")</td>
+                            <td class="sl-cell-mono">@(it is not null ? $"{it.MinLength} / {it.AverageLength:F1} / {it.MaxLength}" : "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    @if (_drift.HistogramBins.Count > 0)
+    {
+        <section class="sl-card">
+            <div class="sl-card-header">
+                <div>
+                    <h2>Histogram Bin Breakdown</h2>
+                    <p class="sl-card-subtitle">Consistent bins shared across baseline and incoming distributions.</p>
+                </div>
+            </div>
+            <div class="sl-table-wrap">
+                <table class="sl-table">
+                    <thead>
+                        <tr>
+                            <th>Bin Range</th>
+                            <th>Baseline Count</th>
+                            <th>Baseline %</th>
+                            <th>Incoming Count</th>
+                            <th>Incoming %</th>
+                            <th>PSI Contribution</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var bin in _drift.HistogramBins)
+                        {
+                            <tr>
+                                <td class="sl-cell-mono">@bin.Label</td>
+                                <td class="sl-cell-mono">@bin.BaselineCount.ToString("N0")</td>
+                                <td class="sl-cell-mono">@($"{bin.BaselinePercentage:F2}%")</td>
+                                <td class="sl-cell-mono">@bin.IncomingCount.ToString("N0")</td>
+                                <td class="sl-cell-mono">@($"{bin.IncomingPercentage:F2}%")</td>
+                                <td class="sl-cell-mono">@bin.PsiContribution.ToString("F4")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+    else if (_drift.CategoryComparisons.Count > 0)
+    {
+        <section class="sl-card">
+            <div class="sl-card-header">
+                <div>
+                    <h2>Category Frequency Breakdown</h2>
+                    <p class="sl-card-subtitle">
+                        New categories: @(_drift.NewCategories.Count == 0 ? "None" : string.Join(", ", _drift.NewCategories)) •
+                        Disappeared: @(_drift.DisappearedCategories.Count == 0 ? "None" : string.Join(", ", _drift.DisappearedCategories))
+                    </p>
+                </div>
+            </div>
+            <div class="sl-table-wrap">
+                <table class="sl-table">
+                    <thead>
+                        <tr>
+                            <th>Category</th>
+                            <th>Status</th>
+                            <th>Baseline</th>
+                            <th>Incoming</th>
+                            <th>Delta (pp)</th>
+                            <th>PSI Contribution</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var cat in _drift.CategoryComparisons)
+                        {
+                            <tr>
+                                <td class="sl-cell-strong sl-cell-mono">@cat.Category</td>
+                                <td>
+                                    @if (cat.IsNew)
+                                    {
+                                        <span class="sl-source-tag tag-demo">New</span>
+                                    }
+                                    else if (cat.IsDisappeared)
+                                    {
+                                        <span class="sl-badge badge-high">Disappeared</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="sl-cell-muted">Shared</span>
+                                    }
+                                </td>
+                                <td class="sl-cell-mono">@($"{cat.BaselineCount:N0} ({cat.BaselinePercentage:F2}%)")</td>
+                                <td class="sl-cell-mono">@($"{cat.IncomingCount:N0} ({cat.IncomingPercentage:F2}%)")</td>
+                                <td class="sl-cell-mono">@($"{cat.PercentagePointDelta:+0.00;-0.00;0.00}")</td>
+                                <td class="sl-cell-mono">@cat.PsiContribution.ToString("F4")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+}
+
+@code {
+    [Parameter]
+    public Guid AnalysisId { get; set; }
+
+    [Parameter]
+    public string ColumnName { get; set; } = string.Empty;
+
+    private AnalysisSessionResult? _session;
+    private ColumnDriftResult? _drift;
+    private ColumnProfile? _baseCol;
+    private ColumnProfile? _incCol;
+    private string _decodedColumnName = string.Empty;
+
+    protected override Task OnParametersSetAsync()
+    {
+        _decodedColumnName = Uri.UnescapeDataString(ColumnName ?? string.Empty);
+        _session = AnalysisService.GetAnalysisById(AnalysisId);
+
+        if (_session is not null)
+        {
+            _drift = _session.ColumnDrifts.FirstOrDefault(c =>
+                string.Equals(c.ColumnName, _decodedColumnName, StringComparison.Ordinal));
+
+            _session.BaselineProfile.ColumnLookup.TryGetValue(_decodedColumnName, out _baseCol);
+            _session.IncomingProfile.ColumnLookup.TryGetValue(_decodedColumnName, out _incCol);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void OnSwitchColumn(ChangeEventArgs e)
+    {
+        var nextCol = e.Value?.ToString();
+        if (!string.IsNullOrWhiteSpace(nextCol))
+        {
+            Navigation.NavigateTo($"/analysis/{AnalysisId}/column/{Uri.EscapeDataString(nextCol)}");
+        }
+    }
+
+    private static string FmtNum(double? val) => val.HasValue ? val.Value.ToString("N2") : "—";
+
+    private static string SeverityTone(DriftSeverity severity) => severity switch
+    {
+        DriftSeverity.High => "high",
+        DriftSeverity.Moderate => "moderate",
+        _ => "low"
+    };
+}

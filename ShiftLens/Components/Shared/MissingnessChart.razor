@@ -1,0 +1,94 @@
+@using System.Globalization
+
+@{
+    var comparable = Columns
+        .Where(c => c.BaselineMissingPercentage.HasValue || c.IncomingMissingPercentage.HasValue)
+        .OrderByDescending(c => Math.Max(c.BaselineMissingPercentage ?? 0, c.IncomingMissingPercentage ?? 0))
+        .ThenByDescending(c => Math.Abs(c.MissingPercentageDelta ?? 0))
+        .Take(10)
+        .ToList();
+
+    bool allZero = comparable.All(c => (c.BaselineMissingPercentage ?? 0) == 0 && (c.IncomingMissingPercentage ?? 0) == 0);
+}
+
+@if (comparable.Count == 0)
+{
+    <div class="sl-chart-empty">No columns available for missing-value comparison.</div>
+}
+else if (allZero)
+{
+    <div class="sl-chart-empty sl-chart-healthy">
+        0.0% missing values across all @comparable.Count evaluated columns in both baseline and incoming datasets.
+    </div>
+}
+else
+{
+    double maxMissing = Math.Max(10.0, comparable.Max(c => Math.Max(c.BaselineMissingPercentage ?? 0, c.IncomingMissingPercentage ?? 0)));
+    double xMax = Math.Min(100.0, Math.Ceiling(maxMissing / 10.0) * 10.0);
+
+    const double width = 640;
+    const double leftPad = 148;
+    const double rightPad = 70;
+    const double topPad = 18;
+    const double bottomPad = 28;
+    const double rowHeight = 32;
+    double plotW = width - leftPad - rightPad;
+    double height = topPad + bottomPad + comparable.Count * rowHeight;
+
+    <div class="sl-chart-wrap">
+        <div class="sl-chart-legend">
+            <span class="sl-legend-item"><span class="sl-legend-swatch swatch-baseline"></span>Baseline Missing (%)</span>
+            <span class="sl-legend-item"><span class="sl-legend-swatch swatch-warning"></span>Incoming Missing (%)</span>
+        </div>
+
+        <svg class="sl-svg-chart" viewBox="0 0 @Fmt(width) @Fmt(height)" role="img" aria-label="Missing value percentage comparison by column">
+            @for (int tick = 0; tick <= 4; tick++)
+            {
+                double pct = xMax * tick / 4.0;
+                double xPos = leftPad + (pct / xMax) * plotW;
+                <line x1="@Fmt(xPos)" y1="@Fmt(topPad)" x2="@Fmt(xPos)" y2="@Fmt(height - bottomPad)" class="svg-gridline" />
+                <SvgText X="@Fmt(xPos)" Y="@Fmt(height - 8)" TextAnchor="middle" Class="svg-axis-label">@($"{pct:0.#}%")</SvgText>
+            }
+
+            @for (int i = 0; i < comparable.Count; i++)
+            {
+                var col = comparable[i];
+                double basePct = col.BaselineMissingPercentage ?? 0;
+                double incPct = col.IncomingMissingPercentage ?? 0;
+                double yTop = topPad + i * rowHeight + 4;
+                double baseW = (basePct / xMax) * plotW;
+                double incW = (incPct / xMax) * plotW;
+
+                <SvgText X="@Fmt(leftPad - 8)" Y="@Fmt(yTop + 14)" TextAnchor="end" Class="svg-cat-label">
+                    @Truncate(col.ColumnName, 20)
+                </SvgText>
+
+                <g>
+                    <rect x="@Fmt(leftPad)" y="@Fmt(yTop)" width="@Fmt(Math.Max(baseW, 1.0))" height="8" rx="2" class="svg-bar-baseline">
+                        <title>@($"{col.ColumnName} Baseline Missing: {basePct:F2}%")</title>
+                    </rect>
+                    <rect x="@Fmt(leftPad)" y="@Fmt(yTop + 10)" width="@Fmt(Math.Max(incW, 1.0))" height="8" rx="2" class="svg-bar-warning">
+                        <title>@($"{col.ColumnName} Incoming Missing: {incPct:F2}%")</title>
+                    </rect>
+                </g>
+
+                <SvgText X="@Fmt(leftPad + Math.Max(baseW, incW) + 8)" Y="@Fmt(yTop + 14)" Class="svg-value-label">
+                    @($"{basePct:F1}% -> {incPct:F1}%")
+                </SvgText>
+            }
+        </svg>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ColumnDriftResult> Columns { get; set; } = Array.Empty<ColumnDriftResult>();
+
+    private static string Fmt(double value) => value.ToString("F1", CultureInfo.InvariantCulture);
+
+    private static string Truncate(string input, int maxLen)
+    {
+        if (string.IsNullOrEmpty(input) || input.Length <= maxLen) return input;
+        return input[..(maxLen - 1)] + "…";
+    }
+}

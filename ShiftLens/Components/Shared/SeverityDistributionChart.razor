@@ -1,0 +1,115 @@
+@using System.Globalization
+
+@if (Session is null || Session.ColumnDrifts.Count == 0)
+{
+    <div class="sl-chart-empty">No evaluated columns to summarize.</div>
+}
+else
+{
+    int colHigh = Session.ColumnDrifts.Count(c => c.OverallSeverity == DriftSeverity.High);
+    int colMod = Session.ColumnDrifts.Count(c => c.OverallSeverity == DriftSeverity.Moderate);
+    int colLow = Session.ColumnDrifts.Count(c => c.OverallSeverity == DriftSeverity.Low);
+    int colTotal = Session.ColumnDrifts.Count;
+
+    int findHigh = Session.HighSeverityCount;
+    int findMod = Session.ModerateSeverityCount;
+    int findLow = Session.LowSeverityCount;
+    int findTotal = Math.Max(1, Session.Findings.Count);
+
+    const double barWidth = 460;
+
+    <div class="sl-severity-viz">
+        <div class="sl-severity-block">
+            <div class="sl-severity-block-head">
+                <span>Evaluated Columns (@colTotal)</span>
+                <span class="sl-cell-mono">@colHigh High • @colMod Moderate • @colLow Low</span>
+            </div>
+            <svg class="sl-svg-stacked" viewBox="0 0 @Fmt(barWidth) 28" role="img" aria-label="Column severity distribution">
+                @{
+                    double x = 0;
+                    double wHigh = (double)colHigh / colTotal * barWidth;
+                    double wMod = (double)colMod / colTotal * barWidth;
+                    double wLow = (double)colLow / colTotal * barWidth;
+                }
+                @if (wHigh > 0)
+                {
+                    <rect x="@Fmt(x)" y="2" width="@Fmt(wHigh)" height="24" rx="4" class="svg-sev-high">
+                        <title>@($"High Severity Columns: {colHigh} ({(double)colHigh / colTotal:P1})")</title>
+                    </rect>
+                    x += wHigh;
+                }
+                @if (wMod > 0)
+                {
+                    <rect x="@Fmt(x)" y="2" width="@Fmt(wMod)" height="24" rx="4" class="svg-sev-moderate">
+                        <title>@($"Moderate Severity Columns: {colMod} ({(double)colMod / colTotal:P1})")</title>
+                    </rect>
+                    x += wMod;
+                }
+                @if (wLow > 0)
+                {
+                    <rect x="@Fmt(x)" y="2" width="@Fmt(wLow)" height="24" rx="4" class="svg-sev-low">
+                        <title>@($"Low Severity Columns: {colLow} ({(double)colLow / colTotal:P1})")</title>
+                    </rect>
+                }
+            </svg>
+        </div>
+
+        <div class="sl-severity-block">
+            <div class="sl-severity-block-head">
+                <span>Diagnostic Findings (@Session.Findings.Count)</span>
+                <span class="sl-cell-mono">@findHigh High • @findMod Moderate • @findLow Low</span>
+            </div>
+            @if (Session.Findings.Count == 0)
+            {
+                <div class="sl-chart-empty sl-chart-healthy">
+                    No moderate or high drift findings triggered under current thresholds.
+                </div>
+            }
+            else
+            {
+                <svg class="sl-svg-stacked" viewBox="0 0 @Fmt(barWidth) 28" role="img" aria-label="Findings severity distribution">
+                    @{
+                        double fx = 0;
+                        double fwHigh = (double)findHigh / findTotal * barWidth;
+                        double fwMod = (double)findMod / findTotal * barWidth;
+                        double fwLow = (double)findLow / findTotal * barWidth;
+                    }
+                    @if (fwHigh > 0)
+                    {
+                        <rect x="@Fmt(fx)" y="2" width="@Fmt(fwHigh)" height="24" rx="4" class="svg-sev-high">
+                            <title>@($"High Findings: {findHigh}")</title>
+                        </rect>
+                        fx += fwHigh;
+                    }
+                    @if (fwMod > 0)
+                    {
+                        <rect x="@Fmt(fx)" y="2" width="@Fmt(fwMod)" height="24" rx="4" class="svg-sev-moderate">
+                            <title>@($"Moderate Findings: {findMod}")</title>
+                        </rect>
+                        fx += fwMod;
+                    }
+                    @if (fwLow > 0)
+                    {
+                        <rect x="@Fmt(fx)" y="2" width="@Fmt(fwLow)" height="24" rx="4" class="svg-sev-low">
+                            <title>@($"Low Findings: {findLow}")</title>
+                        </rect>
+                    }
+                </svg>
+            }
+        </div>
+
+        <div class="sl-chart-legend">
+            <span class="sl-legend-item"><span class="sl-legend-swatch swatch-high"></span>High</span>
+            <span class="sl-legend-item"><span class="sl-legend-swatch swatch-moderate"></span>Moderate</span>
+            <span class="sl-legend-item"><span class="sl-legend-swatch swatch-low"></span>Low / Stable</span>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public AnalysisSessionResult? Session { get; set; }
+
+    private static string Fmt(double value) => value.ToString("F1", CultureInfo.InvariantCulture);
+}
+9. ShiftLensSolution/ShiftLens/wwwroot/

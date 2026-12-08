@@ -1,0 +1,396 @@
+@page "/analysis/{AnalysisId:guid}"
+@inject IAnalysisService AnalysisService
+@inject IReportExportService ReportExportService
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+<PageTitle>@(_session?.AnalysisName ?? "Analysis Results") — ShiftLens</PageTitle>
+
+@if (_isLoading)
+{
+    <div class="sl-card">
+        <div class="sl-upload-state">
+            <span class="sl-spinner"></span>
+            <span>Loading analysis report...</span>
+        </div>
+    </div>
+}
+else if (_session is null)
+{
+    <section class="empty-state">
+        <div class="empty-state-icon">?</div>
+        <h2>Analysis Session Not Found</h2>
+        <p>
+            No in-memory analysis with ID <span class="sl-cell-mono">@AnalysisId</span> was found.
+            Session analyses do not persist across application restarts.
+        </p>
+        <div class="empty-state-actions">
+            <a href="/" class="btn btn-secondary">Back to Overview</a>
+            <a href="/new-analysis" class="btn btn-primary">Start New Analysis</a>
+        </div>
+    </section>
+}
+else
+{
+    <div class="sl-page-header">
+        <div>
+            <div class="sl-title-with-tag">
+                <h1>@_session.AnalysisName</h1>
+                @if (_session.IsDemo)
+                {
+                    <span class="sl-source-tag tag-demo">Demo Dataset</span>
+                }
+                else
+                {
+                    <span class="sl-source-tag tag-upload">User CSV Upload</span>
+                }
+            </div>
+            <p class="sl-page-subtitle">
+                Comparing <strong>@_session.BaselineProfile.DatasetName</strong> vs <strong>@_session.IncomingProfile.DatasetName</strong>
+                • Created @_session.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss") UTC
+            </p>
+            @if (!string.IsNullOrWhiteSpace(_session.Notes))
+            {
+                <p class="sl-analysis-notes">@_session.Notes</p>
+            }
+        </div>
+        <div class="sl-header-actions">
+            <button type="button"
+                    class="btn btn-secondary"
+                    disabled="@_isExporting"
+                    @onclick="ExportJsonAsync">
+                Export JSON
+            </button>
+            <button type="button"
+                    class="btn btn-secondary"
+                    disabled="@_isExporting"
+                    @onclick="ExportCsvAsync">
+                Export CSV
+            </button>
+            <a href="/new-analysis" class="btn btn-primary">New Comparison</a>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_exportStatusMessage))
+    {
+        <div class="sl-alert @(_exportIsError ? "alert-danger" : "alert-success")" role="status">
+            @_exportStatusMessage
+        </div>
+    }
+
+    <div class="sl-disclaimer-banner" role="note">
+        <strong>Diagnostic Note:</strong> @_session.Disclaimer
+    </div>
+
+    <section class="sl-kpi-grid" aria-label="Analysis summary metrics">
+        <MetricCard Label="Baseline Rows"
+                    Value="@_session.SchemaComparison.BaselineRowCount.ToString("N0")"
+                    Subtitle="@_session.BaselineProfile.DatasetName"
+                    Tone="default" />
+
+        <MetricCard Label="Incoming Rows"
+                    Value="@_session.SchemaComparison.IncomingRowCount.ToString("N0")"
+                    Subtitle="@($"{_session.SchemaComparison.RowCountDelta:+#,0;-#,0;0} ({_session.SchemaComparison.RowCountDeltaPercentage:+0.0;-0.0;0.0}%)")"
+                    Tone="info" />
+
+        <MetricCard Label="Compared Columns"
+                    Value="@_session.ComparedColumnsCount.ToString()"
+                    Subtitle="@($"{_session.ChangedColumnsCount} column(s) changed")"
+                    Tone="@(_session.ChangedColumnsCount > 0 ? "moderate" : "low")" />
+
+        <MetricCard Label="High-Severity Findings"
+                    Value="@_session.HighSeverityCount.ToString()"
+                    Subtitle="@($"{_session.ModerateSeverityCount} moderate findings")"
+                    Tone="@(_session.HighSeverityCount > 0 ? "high" : "low")" />
+    </section>
+
+    <section class="sl-card">
+        <div class="sl-card-header">
+            <div>
+                <h2>Overall Assessment</h2>
+                <p class="sl-card-subtitle">
+                    Heuristic PSI thresholds for this run: Low &lt; @_session.Configuration.ModeratePsiThreshold.ToString("F2"),
+                    Moderate @_session.Configuration.ModeratePsiThreshold.ToString("F2")–@_session.Configuration.HighPsiThreshold.ToString("F2"),
+                    High &ge; @_session.Configuration.HighPsiThreshold.ToString("F2") (configurable heuristics).
+                </p>
+            </div>
+        </div>
+        <p class="sl-assessment-text">@_session.OverallAssessment</p>
+
+        @if (_session.BaselineProfile.Warnings.Count > 0 || _session.IncomingProfile.Warnings.Count > 0)
+        {
+            <div class="sl-alert alert-warning">
+                <div class="sl-alert-title">CSV Parsing Warnings</div>
+                <ul>
+                    @foreach (var w in _session.BaselineProfile.Warnings.Concat(_session.IncomingProfile.Warnings))
+                    {
+                        <li>@w</li>
+                    }
+                </ul>
+            </div>
+        }
+    </section>
+
+    <section class="sl-card">
+        <div class="sl-card-header">
+            <div>
+                <h2>Schema &amp; Quality Summary</h2>
+                <p class="sl-card-subtitle">
+                    Baseline @_session.SchemaComparison.BaselineColumnCount columns vs Incoming @_session.SchemaComparison.IncomingColumnCount columns •
+                    Overall missingness: @_session.BaselineProfile.OverallMissingPercentage.ToString("F2")% &rarr; @_session.IncomingProfile.OverallMissingPercentage.ToString("F2")%
+                </p>
+            </div>
+        </div>
+
+        <div class="sl-schema-pills">
+            <div class="sl-schema-stat">
+                <span class="sl-schema-stat-label">Added Columns</span>
+                <span class="sl-schema-stat-value">
+                    @(_session.SchemaComparison.AddedColumns.Count == 0 ? "None" : string.Join(", ", _session.SchemaComparison.AddedColumns))
+                </span>
+            </div>
+            <div class="sl-schema-stat">
+                <span class="sl-schema-stat-label">Removed Columns</span>
+                <span class="sl-schema-stat-value">
+                    @(_session.SchemaComparison.RemovedColumns.Count == 0 ? "None" : string.Join(", ", _session.SchemaComparison.RemovedColumns))
+                </span>
+            </div>
+            <div class="sl-schema-stat">
+                <span class="sl-schema-stat-label">Type Changes</span>
+                <span class="sl-schema-stat-value">
+                    @(_session.SchemaComparison.TypeChangedColumns.Count == 0 ? "None" : string.Join(", ", _session.SchemaComparison.TypeChangedColumns))
+                </span>
+            </div>
+        </div>
+
+        @if (_session.SchemaComparison.PossibleRenames.Count > 0)
+        {
+            <div class="sl-rename-box">
+                <div class="sl-alert-title">Possible Column Rename Suggestions (Verify Manually)</div>
+                <ul>
+                    @foreach (var rename in _session.SchemaComparison.PossibleRenames)
+                    {
+                        <li>
+                            <strong>@rename.BaselineColumnName</strong> &rarr; <strong>@rename.IncomingColumnName</strong>
+                            (@rename.ConfidenceScore.ToString("P0") heuristic confidence): @rename.Rationale
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+    </section>
+
+    <section class="sl-viz-grid">
+        <div class="sl-card">
+            <div class="sl-card-header">
+                <div>
+                    <h2>Severity Distribution</h2>
+                    <p class="sl-card-subtitle">Breakdown across evaluated columns and generated findings.</p>
+                </div>
+            </div>
+            <SeverityDistributionChart Session="@_session" />
+        </div>
+
+        <div class="sl-card">
+            <div class="sl-card-header">
+                <div>
+                    <h2>Missing-Value Comparison</h2>
+                    <p class="sl-card-subtitle">Baseline vs incoming null percentage across columns.</p>
+                </div>
+            </div>
+            <MissingnessChart Columns="@_session.ColumnDrifts" />
+        </div>
+    </section>
+
+    <section class="sl-card">
+        <div class="sl-card-header">
+            <div>
+                <h2>Distribution Spotlight</h2>
+                <p class="sl-card-subtitle">
+                    Compare baseline and incoming distributions for any numerical or categorical column.
+                </p>
+            </div>
+            @if (ChartableColumns.Count > 0)
+            {
+                <div class="sl-spotlight-controls">
+                    <select class="sl-input" @bind="_selectedChartColumnName" aria-label="Select column for distribution chart">
+                        @foreach (var col in ChartableColumns)
+                        {
+                            <option value="@col.ColumnName">@col.ColumnName (@col.DriftMetricDisplay)</option>
+                        }
+                    </select>
+                    @if (SelectedChartColumn is not null)
+                    {
+                        <button type="button"
+                                class="btn btn-secondary btn-sm"
+                                @onclick="() => NavigateToColumn(SelectedChartColumn.ColumnName)">
+                            Full Column Profile
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+
+        <DistributionChart ColumnDrift="@SelectedChartColumn"
+                           MaxCategories="@_session.Configuration.MaxCategoriesToDisplay" />
+
+        @if (SelectedChartColumn is not null)
+        {
+            <div class="sl-spotlight-caption">
+                <SeverityBadge Severity="@SelectedChartColumn.OverallSeverity" />
+                <span>@SelectedChartColumn.Explanation</span>
+            </div>
+        }
+    </section>
+
+    <section class="sl-card">
+        <div class="sl-card-header">
+            <div>
+                <h2>Column Comparison</h2>
+                <p class="sl-card-subtitle">Sort, filter, and open individual columns for full statistical profiles.</p>
+            </div>
+        </div>
+
+        <ComparisonTable Columns="@_session.ColumnDrifts"
+                         OnSelectColumn="NavigateToColumn" />
+    </section>
+
+    <section class="sl-card">
+        <div class="sl-card-header">
+            <div>
+                <h2>Findings &amp; Recommended Investigations (@FilteredFindings.Count())</h2>
+                <p class="sl-card-subtitle">Generated directly from computed metrics and schema comparisons.</p>
+            </div>
+            <select class="sl-input" @bind="_findingSeverityFilter" aria-label="Filter findings by severity">
+                <option value="">All Severities</option>
+                <option value="@DriftSeverity.High">High Only</option>
+                <option value="@DriftSeverity.Moderate">Moderate Only</option>
+                <option value="@DriftSeverity.Low">Low Only</option>
+            </select>
+        </div>
+
+        @if (!FilteredFindings.Any())
+        {
+            <div class="sl-inline-empty">
+                <p>No findings match the selected severity filter.</p>
+            </div>
+        }
+        else
+        {
+            <div class="sl-findings-grid">
+                @foreach (var finding in FilteredFindings)
+                {
+                    <FindingCard Finding="@finding" OnInspectColumn="NavigateToColumn" />
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter]
+    public Guid AnalysisId { get; set; }
+
+    private AnalysisSessionResult? _session;
+    private bool _isLoading = true;
+    private bool _isExporting;
+    private string? _exportStatusMessage;
+    private bool _exportIsError;
+    private string _selectedChartColumnName = string.Empty;
+    private string _findingSeverityFilter = string.Empty;
+
+    private IReadOnlyList<ColumnDriftResult> ChartableColumns =>
+        _session?.ColumnDrifts
+            .Where(c => c.HistogramBins.Count > 0 || c.CategoryComparisons.Count > 0)
+            .ToList()
+        ?? new List<ColumnDriftResult>();
+
+    private ColumnDriftResult? SelectedChartColumn =>
+        ChartableColumns.FirstOrDefault(c => c.ColumnName == _selectedChartColumnName)
+        ?? ChartableColumns.FirstOrDefault();
+
+    private IEnumerable<DriftFinding> FilteredFindings
+    {
+        get
+        {
+            if (_session is null) return Enumerable.Empty<DriftFinding>();
+            if (Enum.TryParse<DriftSeverity>(_findingSeverityFilter, out var sev))
+            {
+                return _session.Findings.Where(f => f.Severity == sev);
+            }
+            return _session.Findings;
+        }
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        _isLoading = true;
+        _exportStatusMessage = null;
+        _session = AnalysisService.GetAnalysisById(AnalysisId);
+
+        if (_session is not null)
+        {
+            var defaultChartCol = _session.ColumnDrifts
+                .FirstOrDefault(c => c.HistogramBins.Count > 0 || c.CategoryComparisons.Count > 0);
+            _selectedChartColumnName = defaultChartCol?.ColumnName ?? string.Empty;
+        }
+
+        _isLoading = false;
+        return Task.CompletedTask;
+    }
+
+    private void NavigateToColumn(string columnName)
+    {
+        Navigation.NavigateTo($"/analysis/{AnalysisId}/column/{Uri.EscapeDataString(columnName)}");
+    }
+
+    private Task ExportJsonAsync()
+    {
+        if (_session is null) return Task.CompletedTask;
+        var bytes = ReportExportService.ExportJsonReport(_session);
+        return DownloadBytesAsync(bytes, $"{BuildFileStem(_session)}.json", "JSON analysis report");
+    }
+
+    private Task ExportCsvAsync()
+    {
+        if (_session is null) return Task.CompletedTask;
+        var bytes = ReportExportService.ExportCsvComparisonReport(_session);
+        return DownloadBytesAsync(bytes, $"{BuildFileStem(_session)}.csv", "CSV comparison report");
+    }
+
+    private async Task DownloadBytesAsync(byte[] bytes, string fileName, string reportLabel)
+    {
+        _isExporting = true;
+        _exportStatusMessage = null;
+        _exportIsError = false;
+
+        try
+        {
+            using var stream = new MemoryStream(bytes);
+            using var streamRef = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync("shiftLensDownloadFileFromStream", fileName, streamRef);
+            _exportStatusMessage = $"Exported {reportLabel} ({fileName}, {bytes.Length:N0} bytes).";
+        }
+        catch (Exception ex)
+        {
+            _exportIsError = true;
+            _exportStatusMessage = $"Unable to download {reportLabel}: {ex.Message}";
+        }
+        finally
+        {
+            _isExporting = false;
+        }
+    }
+
+    private static string BuildFileStem(AnalysisSessionResult session)
+    {
+        var safeChars = session.AnalysisName
+            .ToLowerInvariant()
+            .Select(ch => char.IsLetterOrDigit(ch) ? ch : '-')
+            .ToArray();
+        string slug = string.Join("-", new string(safeChars).Split('-', StringSplitOptions.RemoveEmptyEntries));
+        if (string.IsNullOrWhiteSpace(slug)) slug = "analysis";
+        if (slug.Length > 36) slug = slug[..36];
+        return $"shiftlens_{slug}_{session.CreatedAtUtc:yyyyMMdd_HHmmss}";
+    }
+}

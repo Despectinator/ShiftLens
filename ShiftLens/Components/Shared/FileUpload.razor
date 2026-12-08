@@ -1,0 +1,155 @@
+<div class="sl-upload-card @StatusClass">
+    <div class="sl-upload-header">
+        <div>
+            <div class="sl-upload-title">@Label</div>
+            @if (!string.IsNullOrWhiteSpace(RoleDescription))
+            {
+                <div class="sl-upload-subtitle">@RoleDescription</div>
+            }
+        </div>
+        @if (ValidationResult?.IsValid == true)
+        {
+            <span class="sl-badge badge-low">Validated</span>
+        }
+        else if (ValidationResult is not null && !ValidationResult.IsValid)
+        {
+            <span class="sl-badge badge-high">Invalid</span>
+        }
+    </div>
+
+    <label for="@InputId" class="sl-dropzone @(IsProcessing ? "disabled" : string.Empty)">
+        <InputFile id="@InputId"
+                   class="sl-file-input"
+                   OnChange="HandleChangeAsync"
+                   accept=".csv,text/csv"
+                   disabled="@IsProcessing" />
+
+        @if (IsProcessing)
+        {
+            <div class="sl-upload-state">
+                <span class="sl-spinner"></span>
+                <span>Validating &amp; parsing CSV structure...</span>
+            </div>
+        }
+        else if (ValidationResult?.Dataset is not null)
+        {
+            var ds = ValidationResult.Dataset;
+            <div class="sl-upload-file-summary">
+                <div class="sl-file-name">@ds.DatasetName</div>
+                <div class="sl-file-meta">
+                    <span>@ds.TotalRows.ToString("N0") rows</span>
+                    <span>•</span>
+                    <span>@ds.TotalColumns columns</span>
+                    <span>•</span>
+                    <span>@FormatBytes(ds.FileSizeBytes)</span>
+                </div>
+                <div class="sl-file-hint">Click or drop another CSV to replace</div>
+            </div>
+        }
+        else
+        {
+            <div class="sl-upload-prompt">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7">
+                    <path d="M12 16V4m0 0l-4 4m4-4l4 4" />
+                    <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
+                </svg>
+                <div class="sl-upload-prompt-main">Choose a CSV file or drag &amp; drop</div>
+                <div class="sl-upload-prompt-sub">UTF-8 CSV with header row • Max @FormatBytes(MaxFileSizeBytes)</div>
+            </div>
+        }
+    </label>
+
+    @if (ValidationResult is not null && ValidationResult.Errors.Count > 0)
+    {
+        <div class="sl-alert alert-danger" role="alert">
+            <div class="sl-alert-title">CSV Validation Failed</div>
+            <ul>
+                @foreach (var err in ValidationResult.Errors)
+                {
+                    <li>@err</li>
+                }
+            </ul>
+        </div>
+    }
+
+    @if (ValidationResult is not null && ValidationResult.Warnings.Count > 0)
+    {
+        <div class="sl-alert alert-warning">
+            <div class="sl-alert-title">Parsing Warnings</div>
+            <ul>
+                @foreach (var warn in ValidationResult.Warnings)
+                {
+                    <li>@warn</li>
+                }
+            </ul>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(SelectedFileName) && !IsProcessing)
+    {
+        <div class="sl-upload-actions">
+            <button type="button" class="btn btn-ghost btn-sm" @onclick="HandleClearAsync">
+                Remove file
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? RoleDescription { get; set; }
+
+    [Parameter]
+    public string InputId { get; set; } = $"csv-{Guid.NewGuid():N}";
+
+    [Parameter]
+    public long MaxFileSizeBytes { get; set; } = 25 * 1024 * 1024;
+
+    [Parameter]
+    public bool IsProcessing { get; set; }
+
+    [Parameter]
+    public CsvValidationResult? ValidationResult { get; set; }
+
+    [Parameter]
+    public string? SelectedFileName { get; set; }
+
+    [Parameter]
+    public EventCallback<IBrowserFile> OnFileSelected { get; set; }
+
+    [Parameter]
+    public EventCallback OnClear { get; set; }
+
+    private string StatusClass => ValidationResult switch
+    {
+        { IsValid: true } => "is-valid",
+        not null when !ValidationResult.IsValid => "is-invalid",
+        _ => string.Empty
+    };
+
+    private async Task HandleChangeAsync(InputFileChangeEventArgs args)
+    {
+        if (OnFileSelected.HasDelegate)
+        {
+            await OnFileSelected.InvokeAsync(args.File);
+        }
+    }
+
+    private async Task HandleClearAsync()
+    {
+        if (OnClear.HasDelegate)
+        {
+            await OnClear.InvokeAsync();
+        }
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes >= 1024 * 1024) return $"{bytes / (1024d * 1024d):F2} MB";
+        if (bytes >= 1024) return $"{bytes / 1024d:F1} KB";
+        return $"{bytes} B";
+    }
+}

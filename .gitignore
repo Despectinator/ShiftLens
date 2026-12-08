@@ -1,0 +1,18 @@
+# .NET build output
+**/bin/
+**/obj/
+
+# Visual Studio / editor state
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Local run logs and generated local state
+*.log
+*.err
+ShiftLens/.dataprotection-keys/
+
+# OS-generated files
+Thumbs.db
+Desktop.ini

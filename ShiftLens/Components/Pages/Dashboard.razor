@@ -1,0 +1,215 @@
+@page "/"
+@inject IAnalysisService AnalysisService
+@inject NavigationManager Navigation
+
+<PageTitle>Overview — ShiftLens</PageTitle>
+
+<div class="sl-page-header">
+    <div>
+        <h1>Compare two data snapshots.</h1>
+        <p class="sl-page-subtitle">
+            See what changed between a reference file and the latest extract.
+        </p>
+    </div>
+    <div class="sl-header-actions">
+        <button type="button"
+                class="btn btn-secondary"
+                disabled="@_isRunningDemo"
+                @onclick="RunDemoAsync">
+            @if (_isRunningDemo)
+            {
+                <span class="sl-spinner"></span>
+                <span>Generating Demo...</span>
+            }
+            else
+            {
+                <span>Load Demo Dataset</span>
+            }
+        </button>
+        <a href="/new-analysis" class="btn btn-primary">Compare files</a>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_demoError))
+{
+    <div class="sl-alert alert-danger" role="alert">
+        <div class="sl-alert-title">Demo Execution Failed</div>
+        <p>@_demoError</p>
+    </div>
+}
+
+<section class="sl-kpi-grid" aria-label="Session summary metrics">
+    <MetricCard Label="Analyses This Session"
+                Value="@_history.Count.ToString()"
+                Subtitle="@SessionBreakdownSubtitle"
+                Tone="info" />
+
+    <MetricCard Label="Datasets Evaluated"
+                Value="@((_history.Count * 2).ToString())"
+                Subtitle="Baseline & incoming CSV pairs"
+                Tone="default" />
+
+    <MetricCard Label="High-Severity Findings"
+                Value="@TotalHighFindings.ToString()"
+                Subtitle="Across all session analyses"
+                Tone="@(TotalHighFindings > 0 ? "high" : "low")" />
+
+    <MetricCard Label="Moderate Findings"
+                Value="@TotalModerateFindings.ToString()"
+                Subtitle="Indicators requiring review"
+                Tone="@(TotalModerateFindings > 0 ? "moderate" : "default")" />
+</section>
+
+@if (_history.Count == 0)
+{
+    <section class="empty-state">
+        <div class="empty-state-icon">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M3 3v18h18" />
+                <path d="M7 15l4-4 4 3 5-6" />
+            </svg>
+        </div>
+        <h2>No comparisons yet</h2>
+        <p>
+            Choose a reference CSV and a newer extract to see what changed. For a quick walkthrough, load the included sample comparison.
+        </p>
+        <div class="empty-state-actions">
+            <a href="/new-analysis" class="btn btn-primary">Choose two files</a>
+            <button type="button"
+                    class="btn btn-secondary"
+                    disabled="@_isRunningDemo"
+                    @onclick="RunDemoAsync">
+                @if (_isRunningDemo)
+                {
+                    <span class="sl-spinner"></span>
+                    <span>Running Demo Pipeline...</span>
+                }
+                else
+                {
+                    <span>Run Demo Dataset</span>
+                }
+            </button>
+        </div>
+    </section>
+}
+else
+{
+    <section class="sl-card">
+        <div class="sl-card-header">
+            <div>
+                <h2>Recent Session Analyses</h2>
+                <p class="sl-card-subtitle">
+                    Real-time analyses computed in memory during the current application session.
+                </p>
+            </div>
+            <a href="/history" class="btn btn-ghost btn-sm">View Full History</a>
+        </div>
+
+        <div class="sl-table-wrap">
+            <table class="sl-table">
+                <thead>
+                    <tr>
+                        <th>Analysis</th>
+                        <th>Source</th>
+                        <th>Datasets</th>
+                        <th>Columns Changed</th>
+                        <th>High</th>
+                        <th>Moderate</th>
+                        <th>Created (UTC)</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in _history.Take(6))
+                    {
+                        <tr>
+                            <td>
+                                <div class="sl-cell-strong">@item.AnalysisName</div>
+                                @if (!string.IsNullOrWhiteSpace(item.Notes))
+                                {
+                                    <div class="sl-cell-muted">@item.Notes</div>
+                                }
+                            </td>
+                            <td>
+                                @if (item.IsDemo)
+                                {
+                                    <span class="sl-source-tag tag-demo">Demo Data</span>
+                                }
+                                else
+                                {
+                                    <span class="sl-source-tag tag-upload">CSV Upload</span>
+                                }
+                            </td>
+                            <td>
+                                <div class="sl-cell-mono">@item.BaselineProfile.TotalRows.ToString("N0") vs @item.IncomingProfile.TotalRows.ToString("N0") rows</div>
+                                <div class="sl-cell-muted">@item.BaselineProfile.DatasetName -> @item.IncomingProfile.DatasetName</div>
+                            </td>
+                            <td class="sl-cell-mono">@item.ChangedColumnsCount / @item.ComparedColumnsCount</td>
+                            <td>
+                                <span class="sl-count-pill @(item.HighSeverityCount > 0 ? "pill-high" : "pill-neutral")">
+                                    @item.HighSeverityCount
+                                </span>
+                            </td>
+                            <td>
+                                <span class="sl-count-pill @(item.ModerateSeverityCount > 0 ? "pill-moderate" : "pill-neutral")">
+                                    @item.ModerateSeverityCount
+                                </span>
+                            </td>
+                            <td class="sl-cell-mono">@item.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                            <td class="sl-cell-right">
+                                <a class="btn btn-secondary btn-sm" href="/analysis/@item.Id">Open Report</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@code {
+    private IReadOnlyList<AnalysisSessionResult> _history = Array.Empty<AnalysisSessionResult>();
+    private bool _isRunningDemo;
+    private string? _demoError;
+
+    private int TotalHighFindings => _history.Sum(h => h.HighSeverityCount);
+    private int TotalModerateFindings => _history.Sum(h => h.ModerateSeverityCount);
+
+    private string SessionBreakdownSubtitle
+    {
+        get
+        {
+            if (_history.Count == 0) return "No runs yet";
+            int demoCount = _history.Count(h => h.IsDemo);
+            int userCount = _history.Count - demoCount;
+            return $"{userCount} uploaded, {demoCount} demo";
+        }
+    }
+
+    protected override Task OnInitializedAsync()
+    {
+        _history = AnalysisService.GetSessionHistory();
+        return Task.CompletedTask;
+    }
+
+    private async Task RunDemoAsync()
+    {
+        _isRunningDemo = true;
+        _demoError = null;
+
+        try
+        {
+            var result = await AnalysisService.RunDemoAnalysisAsync();
+            _history = AnalysisService.GetSessionHistory();
+            Navigation.NavigateTo($"/analysis/{result.Id}");
+        }
+        catch (Exception ex)
+        {
+            _demoError = ex.Message;
+        }
+        finally
+        {
+            _isRunningDemo = false;
+        }
+    }
+}

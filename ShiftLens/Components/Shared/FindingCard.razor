@@ -1,0 +1,54 @@
+<article class="sl-finding-card severity-@Finding.Severity.ToString().ToLowerInvariant()">
+    <div class="sl-finding-header">
+        <div class="sl-finding-title-group">
+            <div class="sl-finding-meta-row">
+                <span class="sl-finding-id">@Finding.Id</span>
+                <span class="sl-finding-category">@Finding.Category</span>
+                <span class="sl-finding-col-pill">Column: <strong>@Finding.ColumnName</strong></span>
+            </div>
+            <h3>@Finding.Title</h3>
+        </div>
+        <SeverityBadge Severity="@Finding.Severity" />
+    </div>
+
+    <div class="sl-finding-metric-bar">
+        <span class="sl-finding-metric-label">Relevant Metric</span>
+        <span class="sl-finding-metric-value">@Finding.RelevantMetric</span>
+    </div>
+
+    <div class="sl-finding-body">
+        <div class="sl-finding-section">
+            <div class="sl-finding-section-label">What Changed</div>
+            <p>@Finding.WhatChanged</p>
+        </div>
+
+        <div class="sl-finding-section">
+            <div class="sl-finding-section-label">Why It Matters</div>
+            <p>@Finding.WhyItMatters</p>
+        </div>
+
+        <div class="sl-finding-section sl-finding-recommendation">
+            <div class="sl-finding-section-label">Recommended Investigation</div>
+            <p>@Finding.RecommendedInvestigation</p>
+        </div>
+    </div>
+
+    @if (OnInspectColumn.HasDelegate)
+    {
+        <div class="sl-finding-footer">
+            <button type="button"
+                    class="btn btn-ghost btn-sm"
+                    @onclick="() => OnInspectColumn.InvokeAsync(Finding.ColumnName)">
+                Inspect Column "@Finding.ColumnName" &rarr;
+            </button>
+        </div>
+    }
+</article>
+
+@code {
+    [Parameter, EditorRequired]
+    public DriftFinding Finding { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback<string> OnInspectColumn { get; set; }
+}
