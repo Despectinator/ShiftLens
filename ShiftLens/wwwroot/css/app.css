@@ -1446,8 +1446,8 @@ h1, h2, h3 { color: #171717; }
     border-bottom: 1px solid #ededed;
 }
 .sl-brand { display: inline-flex; justify-self: start; align-items: center; gap: 11px; padding: 0; border: 0; }
-.sl-brand-mark { width: 31px; height: 26px; border-radius: 0; border: 0; background: transparent; color: #171717; box-shadow: none; }
-.sl-brand-mark svg { width: 28px; height: 20px; }
+.sl-brand-mark { width: 38px; height: 28px; border-radius: 0; border: 0; background: transparent; color: #171717; box-shadow: none; }
+.sl-brand-mark svg { width: 36px; height: 24px; }
 .sl-brand-name { color: #171717; font-size: 14px; font-weight: 700; letter-spacing: .2em; white-space: nowrap; }
 .sl-brand-name span { color: #777; font-weight: 400; margin-left: 3px; }
 .sl-brand-tagline { display: none; }
